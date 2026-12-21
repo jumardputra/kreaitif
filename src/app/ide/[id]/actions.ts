@@ -63,3 +63,25 @@ export async function tutupPenggalianAction(sesiId: string): Promise<HasilTutup>
   }
   redirect(`/ide/${sesiId}`);
 }
+
+export type HasilUbah = { galat: string } | null;
+
+/** Mengubah jawaban satu Keputusan lama. Kolom form: `pilihan` dan `lain`. */
+export async function ubahJawabanAction(
+  sesiId: string,
+  keputusanId: string,
+  _: HasilUbah,
+  form: FormData,
+): Promise<HasilUbah> {
+  const user = await wajibMasuk();
+  const pilihan = String(form.get("pilihan") ?? "");
+  const jawaban = pilihan === PILIHAN_LAIN ? String(form.get("lain") ?? "") : pilihan;
+  try {
+    await getMesinPenggalian().ubahJawaban({ userId: user.id, sesiId, keputusanId, jawaban });
+  } catch (e) {
+    if (e instanceof GalatIsian) return { galat: e.message };
+    console.error("[Kreaitif] Gagal mengubah jawaban:", e);
+    return { galat: "Gagal menyimpan. Coba lagi sebentar lagi." };
+  }
+  redirect(`/ide/${sesiId}`);
+}

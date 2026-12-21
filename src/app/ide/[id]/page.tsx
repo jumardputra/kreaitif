@@ -5,9 +5,10 @@ import { Suspense } from "react";
 import { wajibMasuk } from "@/lib/pengguna";
 import { getMesinPenggalian } from "@/penggalian";
 import { BATAS_PUTARAN } from "@/penggalian/batas";
-import type { Keputusan } from "@/penggalian/pohon";
-import { kirimJawabanAction, tutupPenggalianAction } from "./actions";
+import { turunan, type Keputusan, type PohonKeputusan } from "@/penggalian/pohon";
+import { kirimJawabanAction, tutupPenggalianAction, ubahJawabanAction } from "./actions";
 import { FormPutaran } from "./form-putaran";
+import { FormUbah } from "./form-ubah";
 import { TombolSudahSesuai } from "./tombol-sudah-sesuai";
 
 export const metadata: Metadata = {
@@ -69,7 +70,7 @@ async function IsiSesi({ params }: { params: PageProps<"/ide/[id]">["params"] })
 
       {ditutup ? (
         <>
-          <Ringkasan keputusan={terjawab} />
+          <Ringkasan keputusan={terjawab} pohon={null} sesiId={sesi.id} />
           <p className="rounded-md bg-accent-soft px-4 py-3 text-sm leading-relaxed">
             Menyusun rencana aplikasi dari jawaban ini sedang dibangun.
           </p>
@@ -86,7 +87,7 @@ async function IsiSesi({ params }: { params: PageProps<"/ide/[id]">["params"] })
               &ldquo;Diisi otomatis&rdquo; di bawah. Periksa dulu sebelum menekan Sudah sesuai.
             </p>
           )}
-          <Ringkasan keputusan={terjawab} />
+          <Ringkasan keputusan={terjawab} pohon={sesi.pohon} sesiId={sesi.id} />
           <TombolSudahSesuai action={tutupPenggalianAction.bind(null, sesi.id)} />
         </>
       ) : (
@@ -97,7 +98,7 @@ async function IsiSesi({ params }: { params: PageProps<"/ide/[id]">["params"] })
                 Jawaban Anda sebelumnya ({terjawab.length})
               </summary>
               <div className="mt-4">
-                <Ringkasan keputusan={terjawab} />
+                <Ringkasan keputusan={terjawab} pohon={sesi.pohon} sesiId={sesi.id} />
               </div>
             </details>
           )}
@@ -151,7 +152,16 @@ function Progres({ terjawab, total, sisaPutaran, putaranTerakhir }: DataProgres)
   );
 }
 
-function Ringkasan({ keputusan }: { keputusan: Keputusan[] }) {
+/** Daftar jawaban. Dengan `pohon`, setiap jawaban bisa diubah (selama Penggalian belum ditutup). */
+function Ringkasan({
+  keputusan,
+  pohon,
+  sesiId,
+}: {
+  keputusan: Keputusan[];
+  pohon: PohonKeputusan | null;
+  sesiId: string;
+}) {
   return (
     <ol className="divide-y divide-line rounded-md border border-line">
       {keputusan.map((k) => (
@@ -165,6 +175,18 @@ function Ringkasan({ keputusan }: { keputusan: Keputusan[] }) {
               </span>
             )}
           </p>
+          {pohon && (
+            <FormUbah
+              key={k.jawaban}
+              keputusan={k}
+              jumlahTurunan={
+                pohon.keputusan.filter(
+                  (x) => x.status !== "terbuka" && turunan(pohon, k.id).has(x.id),
+                ).length
+              }
+              action={ubahJawabanAction.bind(null, sesiId, k.id)}
+            />
+          )}
         </li>
       ))}
     </ol>

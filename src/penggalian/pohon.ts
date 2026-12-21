@@ -228,3 +228,43 @@ export function isiOtomatis(pohon: PohonKeputusan, nomorPutaran: number): PohonK
     ),
   };
 }
+
+/** Semua Keputusan yang bergantung pada `id`, langsung maupun tidak langsung. */
+export function turunan(pohon: PohonKeputusan, id: string): Set<string> {
+  const hasil = new Set<string>();
+  let bertambah = true;
+  while (bertambah) {
+    bertambah = false;
+    for (const k of pohon.keputusan) {
+      if (!hasil.has(k.id) && k.prasyarat.some((p) => p === id || hasil.has(p))) {
+        hasil.add(k.id);
+        bertambah = true;
+      }
+    }
+  }
+  return hasil;
+}
+
+/**
+ * Mengganti jawaban Keputusan yang sudah dijawab. Nomor Putarannya tetap, dan semua
+ * turunannya dibuka kembali supaya ditanyakan ulang berdasarkan jawaban baru.
+ */
+export function gantiJawaban(
+  pohon: PohonKeputusan,
+  id: string,
+  jawaban: string,
+): { pohon: PohonKeputusan; dibuka: string[] } {
+  const dibuka = turunan(pohon, id);
+  return {
+    pohon: {
+      keputusan: pohon.keputusan.map((k) =>
+        k.id === id
+          ? { ...k, status: "terjawab" as const, jawaban }
+          : dibuka.has(k.id)
+            ? { ...k, status: "terbuka" as const, jawaban: null, putaran: null }
+            : k,
+      ),
+    },
+    dibuka: pohon.keputusan.filter((k) => dibuka.has(k.id) && k.status !== "terbuka").map((k) => k.id),
+  };
+}

@@ -6,6 +6,7 @@ import type { Db } from "@/db";
 import { pemakaian, sesiPenggalian } from "@/db/schema";
 import {
   catatJawaban,
+  gantiJawaban,
   isiOtomatis,
   perkiraanSisaPutaran,
   periksaUsulan,
@@ -46,12 +47,12 @@ export function buatMesinPenggalian({ db, model }: { db: Db; model: PortModel })
   }
 
   /**
-   * Menyimpan Pohon Keputusan setelah Putaran `nomorLama` dijawab. Syarat nomor Putaran
-   * mencegah jawaban ganda dari dua tab menimpa satu sama lain.
+   * Menyimpan Pohon Keputusan baru untuk `sesi` yang dimuat sebelumnya. Penyimpanan hanya
+   * berhasil kalau pohon di database masih sama dengan yang dimuat, supaya jawaban dari dua
+   * tab (misalnya satu mengirim Putaran, satu mengubah jawaban lama) tidak saling menimpa.
    */
   async function simpanPohon(
-    sesiId: string,
-    nomorLama: number,
+    sesi: { id: string; pohon: PohonKeputusan; putaranTerakhir: number },
     pohon: PohonKeputusan,
     nomorBaru: number,
   ) {
@@ -60,14 +61,15 @@ export function buatMesinPenggalian({ db, model }: { db: Db; model: PortModel })
       .set({ pohon, putaranTerakhir: nomorBaru, updatedAt: new Date() })
       .where(
         and(
-          eq(sesiPenggalian.id, sesiId),
+          eq(sesiPenggalian.id, sesi.id),
           eq(sesiPenggalian.status, "penggalian"),
-          eq(sesiPenggalian.putaranTerakhir, nomorLama),
+          eq(sesiPenggalian.putaranTerakhir, sesi.putaranTerakhir),
+          eq(sesiPenggalian.pohon, sesi.pohon),
         ),
       )
       .returning({ id: sesiPenggalian.id });
     if (diperbarui.length === 0) {
-      throw new GalatIsian("Putaran ini sudah dijawab di jendela lain. Muat ulang halaman.");
+      throw new GalatIsian("Jawaban sudah diubah di jendela lain. Muat ulang halaman lalu coba lagi.");
     }
   }
 
@@ -195,7 +197,7 @@ export function buatMesinPenggalian({ db, model }: { db: Db; model: PortModel })
       const terjawab = catatJawaban(sesi.pohon, peta, nomor);
       if (nomor >= BATAS_PUTARAN[sesi.mode]) {
         const pohon = isiOtomatis(terjawab, nomor);
-        await simpanPohon(sesiId, nomor, pohon, nomor);
+        await simpanPohon(sesi, pohon, nomor);
         return { selesai: true, putaran: { nomor, keputusan: [] } };
       }
 
@@ -222,12 +224,45 @@ export function buatMesinPenggalian({ db, model }: { db: Db; model: PortModel })
       const nomorBaru = berikutnya.length > 0 ? nomor + 1 : nomor;
       // Pemakaian dicatat dulu: panggilan AI tetap dibayar walau penyimpanan ditolak.
       await simpanPemakaian(userId, sesiId, hasil.pemakaian);
-      await simpanPohon(sesiId, nomor, pohon, nomorBaru);
+      await simpanPohon(sesi, pohon, nomorBaru);
 
       return {
         selesai: berikutnya.length === 0,
         putaran: { nomor: nomorBaru, keputusan: berikutnya },
       };
+    },
+
+    /**
+     * Mengubah jawaban Keputusan yang sudah dijawab (termasuk yang diisi otomatis) selama
+     * Penggalian belum ditutup. Turunannya dibuka kembali dan muncul di Putaran yang sedang
+     * berjalan; nomor Putaran tidak bertambah dan AI tidak dipanggil.
+     */
+    async ubahJawaban({
+      userId,
+      sesiId,
+      keputusanId,
+      jawaban,
+    }: {
+      userId: string;
+      sesiId: string;
+      keputusanId: string;
+      jawaban: string;
+    }): Promise<{ dibuka: string[] }> {
+      const sesi = await muatSesiPenggalian(userId, sesiId);
+      const k = sesi.pohon.keputusan.find((x) => x.id === keputusanId);
+      if (!k || k.status === "terbuka") {
+        throw new GalatIsian("Pertanyaan ini belum dijawab atau sudah berubah. Muat ulang halaman.");
+      }
+      const isi = jawaban.trim();
+      if (!isi) throw new GalatIsian("Jawaban masih kosong.");
+      if (isi.length > PANJANG_JAWABAN_MAKS) {
+        throw new GalatIsian(`Jawaban terlalu panjang (maksimal ${PANJANG_JAWABAN_MAKS} karakter).`);
+      }
+      if (k.status === "terjawab" && k.jawaban === isi) return { dibuka: [] };
+
+      const hasil = gantiJawaban(sesi.pohon, keputusanId, isi);
+      await simpanPohon(sesi, hasil.pohon, sesi.putaranTerakhir);
+      return { dibuka: hasil.dibuka };
     },
 
     /** "Sudah sesuai": menutup Penggalian dan memindahkan sesi ke tahap Glossary. */
