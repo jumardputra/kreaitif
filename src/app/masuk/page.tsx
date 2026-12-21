@@ -5,6 +5,13 @@ import { Suspense } from "react";
 import { getAuth, googleTersedia } from "@/lib/auth";
 import { FormMasuk } from "./form-masuk";
 
+// Galat yang dikirim balik lewat ?galat=... setelah tautan email atau Google gagal.
+const PESAN_GALAT: Record<string, string> = {
+  tautan: "Tautan masuk sudah kedaluwarsa atau sudah dipakai. Minta tautan baru.",
+  google: "Masuk dengan Google gagal. Coba lagi, atau pakai email.",
+  umum: "Proses masuk gagal. Coba lagi.",
+};
+
 export const metadata: Metadata = {
   title: "Masuk",
 };
@@ -34,7 +41,7 @@ async function IsiMasuk({ searchParams }: Pick<PageProps<"/masuk">, "searchParam
   return (
     <FormMasuk
       googleTersedia={googleTersedia()}
-      galat={galat ? "Tautan masuk sudah kedaluwarsa atau sudah dipakai. Minta tautan baru." : null}
+      galat={typeof galat === "string" ? (PESAN_GALAT[galat] ?? PESAN_GALAT.umum) : null}
     />
   );
 }

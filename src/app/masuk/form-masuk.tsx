@@ -34,7 +34,7 @@ export function FormMasuk({
       callbackURL: SETELAH_MASUK,
       errorCallbackURL: "/masuk?galat=google",
     });
-    if (error) setGalat("Login Google gagal. Coba lagi sebentar lagi.");
+    if (error) setGalat("Masuk dengan Google gagal. Coba lagi sebentar lagi, atau pakai email.");
   }
 
   async function kirimTautan(e: React.FormEvent) {
@@ -48,7 +48,12 @@ export function FormMasuk({
     });
     if (error) {
       setStatus("diam");
-      setGalat("Tautan masuk gagal dikirim. Periksa alamat email Anda lalu coba lagi.");
+      // 4xx: masalah pada isian Pengguna. 5xx atau tanpa status: masalah di pihak Kreaitif.
+      setGalat(
+        error.status && error.status < 500
+          ? "Alamat email itu tidak bisa dipakai. Periksa penulisannya lalu coba lagi."
+          : "Layanan sedang bermasalah, jadi tautan belum terkirim. Coba lagi sebentar lagi.",
+      );
       return;
     }
     setStatus("terkirim");

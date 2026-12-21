@@ -1,13 +1,11 @@
 import { eq } from "drizzle-orm";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, inject, it } from "vitest";
 import { createDb } from "@/db";
 import { session, user, verification } from "@/db/schema";
 import { createAuth } from "./auth";
 
 const BASE = "http://localhost:3000";
-const db = createDb(
-  process.env.TEST_DATABASE_URL ?? "postgres://kreaitif:kreaitif@localhost:5432/kreaitif_test",
-);
+const db = createDb(inject("testDatabaseUrl"));
 
 let kotakMasuk: { email: string; url: string }[] = [];
 const auth = createAuth({

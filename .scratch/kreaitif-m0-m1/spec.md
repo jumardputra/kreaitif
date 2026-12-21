@@ -146,7 +146,7 @@ Hanya Mode Awam dan Target Eksekusi AI app builder. Pilihan app builder hanya me
 ## Testing Decisions
 
 - Tes yang baik menguji perilaku yang terlihat dari luar modul, bukan detail implementasinya. Contohnya: "setelah semua Keputusan terjawab, sesi bisa ditutup" atau "Keputusan yang prasyaratnya belum terjawab tidak muncul di Putaran". Bentuk prompt atau struktur tabel internal tidak diuji.
-- **Seam utama adalah antarmuka Mesin Penggalian.** Hampir semua tes berjalan di sini dengan Port Model palsu, yaitu model tiruan yang mengembalikan structured output tertulis (memakai mock language model dari AI SDK), dan PostgreSQL asli yang dijalankan di Docker saat tes. Skenario yang dicakup:
+- **Seam utama adalah antarmuka Mesin Penggalian.** Hampir semua tes berjalan di sini dengan Port Model palsu, yaitu model tiruan yang mengembalikan structured output tertulis (memakai mock language model dari AI SDK), dan PostgreSQL: PostgreSQL asli di CI, PGlite di memori di komputer pengembang supaya tes tidak butuh Docker. Skenario yang dicakup:
   - Putaran hanya berisi Keputusan yang prasyaratnya sudah terjawab.
   - Mengubah jawaban lama membuka kembali Keputusan yang bergantung padanya.
   - Batas Putaran tercapai, lalu sisa Keputusan menjadi `otomatis` dan ditandai.

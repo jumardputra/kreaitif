@@ -34,12 +34,24 @@ Ikon PWA di `public/icons/` dibuat dari skrip: `node scripts/generate-icons.mjs`
 
 ## Database dan login
 
-Butuh Docker Desktop.
+Pilih salah satu cara menjalankan database:
+
+**Tanpa Docker (paling mudah).** Buka dua terminal:
 
 ```bash
-npm run db:up        # PostgreSQL di port 5432 (database kreaitif dan kreaitif_test)
-npm run db:migrate   # membuat tabel
+npm run db:lite      # terminal 1: database PGlite di port 5432, biarkan terbuka
+npm run dev          # terminal 2
+```
+
+**Dengan Docker Desktop** (sama seperti server produksi):
+
+```bash
+npm run db:up
+npm run db:migrate
 npm run dev
 ```
 
+Kalau database belum jalan, `npm run dev` menampilkan petunjuknya di terminal.
 Tanpa `EMAIL_SERVER`, tautan masuk muncul di terminal `npm run dev`. Tombol Google hanya tampil kalau `GOOGLE_CLIENT_ID` dan `GOOGLE_CLIENT_SECRET` diisi.
+
+`npm test` tidak butuh database yang sedang jalan: tes membuat PGlite sendiri di memori, kecuali `TEST_DATABASE_URL` diisi (seperti di CI).

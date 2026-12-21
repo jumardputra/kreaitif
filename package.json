@@ -11,7 +11,8 @@
     "test": "vitest run",
     "db:up": "docker compose -f docker-compose.dev.yml up -d --wait",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate"
+    "db:migrate": "drizzle-kit migrate",
+    "db:lite": "node scripts/db-lite.mjs"
   },
   "dependencies": {
     "@serwist/turbopack": "^9.6.0",
@@ -25,6 +26,8 @@
     "serwist": "^9.6.0"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "@electric-sql/pglite-socket": "^0.3.4",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^24.19.5",
     "@types/nodemailer": "^8.0.2",
