@@ -1,6 +1,19 @@
-// Tabel login yang dibutuhkan Better Auth (ADR-0003).
-// Nama kolom mengikuti skema bawaan Better Auth; jangan diubah tanpa memperbarui konfigurasinya.
-import { boolean, index, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  doublePrecision,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+} from "drizzle-orm/pg-core";
+import type { PohonKeputusan } from "@/penggalian/pohon";
+
+// ---------------------------------------------------------------------------
+// Login (Better Auth, ADR-0003). Nama kolom mengikuti skema bawaan Better Auth;
+// jangan diubah tanpa memperbarui konfigurasinya.
+// ---------------------------------------------------------------------------
 
 export const user = pgTable("user", {
   id: text("id").primaryKey(),
@@ -62,4 +75,50 @@ export const verification = pgTable(
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
   (t) => [index("verification_identifier_idx").on(t.identifier)],
+);
+
+// ---------------------------------------------------------------------------
+// Sesi Penggalian (lihat GLOSSARY.md dan ADR-0002)
+// ---------------------------------------------------------------------------
+
+export const sesiPenggalian = pgTable(
+  "sesi_penggalian",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    ide: text("ide").notNull(),
+    mode: text("mode", { enum: ["awam", "developer"] }).notNull(),
+    targetEksekusi: text("target_eksekusi").notNull(),
+    status: text("status", {
+      enum: ["penggalian", "glossary", "spec", "tiket", "selesai"],
+    })
+      .notNull()
+      .default("penggalian"),
+    /** Pohon Keputusan: sumber kebenaran sesi (ADR-0002). */
+    pohon: jsonb("pohon").$type<PohonKeputusan>().notNull(),
+    putaranTerakhir: integer("putaran_terakhir").notNull().default(0),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("sesi_penggalian_user_id_idx").on(t.userId)],
+);
+
+/** Catatan setiap panggilan AI. Tetap disimpan walau sesinya dihapus. */
+export const pemakaian = pgTable(
+  "pemakaian",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+    sesiId: text("sesi_id").references(() => sesiPenggalian.id, { onDelete: "set null" }),
+    tahap: text("tahap").notNull(),
+    model: text("model").notNull(),
+    tokenMasuk: integer("token_masuk").notNull(),
+    tokenKeluar: integer("token_keluar").notNull(),
+    /** Biaya dalam dolar AS menurut OpenRouter; 0 kalau tidak dilaporkan. */
+    biaya: doublePrecision("biaya").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("pemakaian_user_id_created_at_idx").on(t.userId, t.createdAt)],
 );

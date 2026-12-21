@@ -52,6 +52,10 @@ _Avoid_: preset, contoh
 Satuan saldo yang dipakai Pengguna untuk membayar pemakaian AI di Kreaitif. Pengguna yang memakai API key sendiri tidak memakai Kredit.
 _Avoid_: token, poin, saldo
 
+**Pemakaian**:
+Catatan satu panggilan AI atas nama Pengguna: tahap, model, jumlah token, dan biayanya. Kredit dan kuota dihitung dari Pemakaian.
+_Avoid_: log, usage, transaksi
+
 ## Relationships
 
 - Satu **Ide** memiliki tepat satu **Sesi Penggalian**

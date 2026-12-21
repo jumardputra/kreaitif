@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
-import { redirect } from "next/navigation";
+import Link from "next/link";
 import { Suspense } from "react";
-import { getAuth } from "@/lib/auth";
+import { wajibMasuk } from "@/lib/pengguna";
+import { getMesinPenggalian } from "@/penggalian";
 import { TombolKeluar } from "./tombol-keluar";
 
 export const metadata: Metadata = {
@@ -18,10 +18,8 @@ export default function IdeSaya() {
 }
 
 async function IsiIdeSaya() {
-  // headers() dulu: menandai halaman ini dinamis sebelum instance login dibuat.
-  const h = await headers();
-  const sesi = await getAuth().api.getSession({ headers: h });
-  if (!sesi) redirect("/masuk");
+  const user = await wajibMasuk();
+  const daftar = await getMesinPenggalian().daftarSesi({ userId: user.id });
 
   return (
     <section className="space-y-10">
@@ -30,17 +28,39 @@ async function IsiIdeSaya() {
           <h1 className="text-3xl font-semibold tracking-tight">Ide Saya</h1>
           <p className="text-muted">
             Masuk sebagai
-            <span className="block wrap-anywhere text-foreground">{sesi.user.name || sesi.user.email}</span>
+            <span className="block wrap-anywhere text-foreground">{user.name || user.email}</span>
           </p>
         </div>
         <TombolKeluar />
       </header>
-      <div className="space-y-2 rounded-md border border-dashed border-line px-6 py-10 text-center">
-        <p className="font-medium">Belum ada Ide</p>
-        <p className="mx-auto max-w-[48ch] text-muted">
-          Fitur menulis Ide dan Sesi Penggalian sedang dibangun.
-        </p>
-      </div>
+      <Link href="/ide/baru" className="tombol-utama inline-flex px-6">
+        Tulis Ide baru
+      </Link>
+      {daftar.length === 0 ? (
+        <div className="space-y-2 rounded-md border border-dashed border-line px-6 py-10 text-center">
+          <p className="font-medium">Belum ada Ide</p>
+          <p className="mx-auto max-w-[48ch] text-muted">
+            Tulis Ide pertama Anda. Kreaitif akan menanyakan beberapa hal lalu menyusun petunjuk
+            untuk AI pembuat aplikasi.
+          </p>
+        </div>
+      ) : (
+        <ul className="divide-y divide-line rounded-md border border-line">
+          {daftar.map((s) => (
+            <li key={s.id}>
+              <Link
+                href={`/ide/${s.id}`}
+                className="block space-y-1 px-4 py-3 hover:bg-accent-soft focus-visible:bg-accent-soft"
+              >
+                <span className="line-clamp-2 block font-medium">{s.ide}</span>
+                <span className="block text-sm text-muted">
+                  Diubah {s.updatedAt.toLocaleDateString("id-ID", { dateStyle: "long" })}
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }

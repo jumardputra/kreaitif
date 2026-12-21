@@ -8,6 +8,13 @@
       "when": 1797837509176,
       "tag": "0000_login",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797842337780,
+      "tag": "0001_sesi_penggalian",
+      "breakpoints": true
     }
   ]
 }

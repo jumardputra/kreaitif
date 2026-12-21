@@ -1,0 +1,116 @@
+// Pohon Keputusan: bentuk data dan aturan murninya (ADR-0002).
+// Tidak ada akses database atau AI di file ini.
+import { z } from "zod";
+
+export const STATUS_KEPUTUSAN = ["terbuka", "terjawab", "otomatis"] as const;
+
+export type Opsi = { label: string; penjelasan: string };
+
+export type Keputusan = {
+  id: string;
+  judul: string;
+  pertanyaan: string;
+  /** Mengapa pertanyaan ini penting, dalam bahasa Pengguna. */
+  alasan: string;
+  opsi: Opsi[];
+  /** Label salah satu opsi. */
+  rekomendasi: string;
+  /** Id Keputusan lain yang harus terjawab lebih dulu. */
+  prasyarat: string[];
+  status: (typeof STATUS_KEPUTUSAN)[number];
+  jawaban: string | null;
+  /** Nomor Putaran tempat Keputusan ini dijawab. */
+  putaran: number | null;
+};
+
+export type PohonKeputusan = { keputusan: Keputusan[] };
+
+/** Keputusan seperti yang diusulkan AI: belum punya status dan jawaban. */
+export const skemaKeputusanBaru = z.object({
+  id: z
+    .string()
+    .regex(/^[a-z0-9-]+$/, "id memakai huruf kecil, angka, dan tanda hubung")
+    .describe("id singkat dan unik, misalnya `pengguna-utama`"),
+  judul: z.string().min(1).max(80).describe("judul pendek, 2-6 kata"),
+  pertanyaan: z.string().min(1).describe("pertanyaan lengkap untuk Pengguna"),
+  alasan: z.string().min(1).describe("1-2 kalimat mengapa jawaban ini memengaruhi aplikasinya"),
+  opsi: z
+    .array(
+      z.object({
+        label: z.string().min(1).max(120),
+        penjelasan: z.string().min(1),
+      }),
+    )
+    .min(2)
+    .max(4),
+  rekomendasi: z.string().describe("salin persis `label` dari salah satu opsi"),
+  prasyarat: z
+    .array(z.string())
+    .describe("id Keputusan yang harus dijawab lebih dulu; kosong kalau bisa ditanyakan sekarang"),
+});
+
+export type KeputusanBaru = z.infer<typeof skemaKeputusanBaru>;
+
+/**
+ * Memeriksa usulan Keputusan baru terhadap pohon yang ada.
+ * Mengembalikan daftar masalah; kosong berarti usulan bisa dipakai.
+ */
+export function periksaUsulan(pohon: PohonKeputusan, usulan: KeputusanBaru[]): string[] {
+  const masalah: string[] = [];
+  const idLama = new Set(pohon.keputusan.map((k) => k.id));
+  const idBaru = new Set<string>();
+
+  for (const k of usulan) {
+    if (idLama.has(k.id) || idBaru.has(k.id)) masalah.push(`id "${k.id}" sudah dipakai`);
+    idBaru.add(k.id);
+    if (!k.opsi.some((o) => o.label === k.rekomendasi)) {
+      masalah.push(`rekomendasi "${k.id}" bukan salah satu label opsinya`);
+    }
+  }
+
+  const semuaId = new Set([...idLama, ...idBaru]);
+  for (const k of usulan) {
+    for (const p of k.prasyarat) {
+      if (p === k.id) masalah.push(`"${k.id}" tidak boleh menjadi prasyarat dirinya sendiri`);
+      else if (!semuaId.has(p)) masalah.push(`prasyarat "${p}" pada "${k.id}" tidak ada`);
+    }
+  }
+
+  if (masalah.length === 0 && adaSiklus([...pohon.keputusan, ...usulan])) {
+    masalah.push("prasyarat membentuk lingkaran");
+  }
+  return masalah;
+}
+
+export function tambahKeputusan(pohon: PohonKeputusan, usulan: KeputusanBaru[]): PohonKeputusan {
+  return {
+    keputusan: [
+      ...pohon.keputusan,
+      ...usulan.map((k) => ({ ...k, status: "terbuka" as const, jawaban: null, putaran: null })),
+    ],
+  };
+}
+
+/** Putaran = semua Keputusan terbuka yang semua prasyaratnya sudah terjawab. */
+export function putaranBerikutnya(pohon: PohonKeputusan): Keputusan[] {
+  const terjawab = new Set(
+    pohon.keputusan.filter((k) => k.status !== "terbuka").map((k) => k.id),
+  );
+  return pohon.keputusan.filter(
+    (k) => k.status === "terbuka" && k.prasyarat.every((p) => terjawab.has(p)),
+  );
+}
+
+function adaSiklus(daftar: { id: string; prasyarat: string[] }[]): boolean {
+  const peta = new Map(daftar.map((k) => [k.id, k.prasyarat]));
+  const status = new Map<string, "dikunjungi" | "selesai">();
+  const kunjungi = (id: string): boolean => {
+    if (status.get(id) === "selesai") return false;
+    if (status.get(id) === "dikunjungi") return true;
+    status.set(id, "dikunjungi");
+    for (const p of peta.get(id) ?? []) if (kunjungi(p)) return true;
+    status.set(id, "selesai");
+    return false;
+  };
+  return daftar.some((k) => kunjungi(k.id));
+}
