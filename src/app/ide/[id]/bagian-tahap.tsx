@@ -1,16 +1,24 @@
 import { getMesinPenggalian } from "@/penggalian";
 import { PETUNJUK } from "@/penggalian/blueprint";
-import { LABEL_TAHAP, URUTAN_TAHAP, type NamaTahap } from "@/penggalian/tahap";
+import {
+  LABEL_TAHAP,
+  posisiStatus,
+  TAHAP_BISA_DIKOREKSI,
+  tahapSesudah,
+  URUTAN_TAHAP,
+  type NamaTahap,
+} from "@/penggalian/tahap";
 import { wajibMasuk } from "@/lib/pengguna";
 import { Markdown } from "../markdown";
-import { jalankanTahapAction } from "./actions";
+import { jalankanTahapAction, koreksiTahapAction, ulangiTahapAction } from "./actions";
+import { FormKoreksi } from "./form-koreksi";
 import { TombolSalin } from "./tombol-salin";
 import { TombolTahap } from "./tombol-tahap";
 
 type Props = {
   sesiId: string;
   status: string;
-  hasil: Partial<Record<NamaTahap, { isi: string }>>;
+  hasil: Partial<Record<NamaTahap, { isi: string; usang: boolean }>>;
 };
 
 /** Hasil tiap tahap, tombol tahap berikutnya, dan Blueprint setelah semua tahap selesai. */
@@ -23,14 +31,25 @@ export async function BagianTahap({ sesiId, status, hasil }: Props) {
         {URUTAN_TAHAP.map((tahap, i) => {
           const label = LABEL_TAHAP[tahap];
           const isi = hasil[tahap]?.isi;
+          const usang = hasil[tahap]?.usang ?? false;
           const giliran = status === tahap;
+          // Tahap yang sudah selesai dan masih berlaku: boleh dikoreksi atau diulang.
+          const berlaku = Boolean(isi) && i < posisiStatus(status);
+          const namaSesudah = tahapSesudah(tahap)
+            .filter((t) => hasil[t])
+            .map((t) => `"${LABEL_TAHAP[t].judul}"`);
           return (
             <li key={tahap} className="space-y-3 rounded-md border border-line p-5">
               <div className="space-y-1">
                 <p className="text-sm font-medium text-muted">
                   Tahap {i + 1} dari {URUTAN_TAHAP.length}
-                  {isi ? " · selesai" : giliran ? " · berikutnya" : ""}
+                  {usang ? "" : isi ? " · selesai" : giliran ? " · berikutnya" : ""}
                 </p>
+                {usang && (
+                  <p className="inline-block rounded-sm bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-900 dark:text-amber-100">
+                    Perlu disusun ulang karena tahap sebelumnya berubah
+                  </p>
+                )}
                 <h2 className="text-xl font-semibold">{label.judul}</h2>
                 <p className="text-sm leading-relaxed text-muted">{label.keterangan}</p>
               </div>
@@ -48,9 +67,25 @@ export async function BagianTahap({ sesiId, status, hasil }: Props) {
               )}
               {giliran && (
                 <TombolTahap
-                  label={`Susun ${label.judul.toLowerCase()}`}
+                  label={`${usang ? "Susun ulang" : "Susun"} ${label.judul.toLowerCase()}`}
                   action={jalankanTahapAction.bind(null, sesiId)}
                 />
+              )}
+              {berlaku && (
+                <div className="flex flex-wrap items-start gap-3">
+                  {TAHAP_BISA_DIKOREKSI.includes(tahap) && (
+                    <FormKoreksi
+                      isi={isi!}
+                      tahapSesudah={namaSesudah}
+                      action={koreksiTahapAction.bind(null, sesiId, tahap)}
+                    />
+                  )}
+                  <TombolTahap
+                    gaya="garis"
+                    label="Ulangi tahap ini"
+                    action={ulangiTahapAction.bind(null, sesiId, tahap)}
+                  />
+                </div>
               )}
             </li>
           );

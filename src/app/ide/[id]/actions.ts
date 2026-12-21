@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { wajibMasuk } from "@/lib/pengguna";
 import { getMesinPenggalian } from "@/penggalian";
 import { GalatIsian, type Jawaban } from "@/penggalian/mesin";
+import type { NamaTahap } from "@/penggalian/tahap";
 import { PILIHAN_LAIN } from "./isian";
 
 /** Galat beserta isian form, supaya pilihan Pengguna tidak hilang. */
@@ -97,6 +98,45 @@ export async function jalankanTahapAction(sesiId: string): Promise<HasilTahapAct
     if (e instanceof GalatIsian) return { galat: e.message };
     console.error("[Kreaitif] Gagal menjalankan tahap:", e);
     return { galat: "Kreaitif belum bisa menyusun tahap ini. Coba lagi sebentar lagi." };
+  }
+  redirect(`/ide/${sesiId}`);
+}
+
+/** "Ulangi tahap ini": AI menyusun ulang satu tahap. */
+export async function ulangiTahapAction(
+  sesiId: string,
+  tahap: NamaTahap,
+): Promise<HasilTahapAction> {
+  const user = await wajibMasuk();
+  try {
+    await getMesinPenggalian().ulangiTahap({ userId: user.id, sesiId, tahap });
+  } catch (e) {
+    if (e instanceof GalatIsian) return { galat: e.message };
+    console.error("[Kreaitif] Gagal mengulang tahap:", e);
+    return { galat: "Kreaitif belum bisa menyusun ulang tahap ini. Coba lagi sebentar lagi." };
+  }
+  redirect(`/ide/${sesiId}`);
+}
+
+/** Pengguna mengoreksi isi Glossary atau Spec. Kolom form: `isi`. */
+export async function koreksiTahapAction(
+  sesiId: string,
+  tahap: NamaTahap,
+  _: HasilTahapAction,
+  form: FormData,
+): Promise<HasilTahapAction> {
+  const user = await wajibMasuk();
+  try {
+    await getMesinPenggalian().koreksiTahap({
+      userId: user.id,
+      sesiId,
+      tahap,
+      isiBaru: String(form.get("isi") ?? ""),
+    });
+  } catch (e) {
+    if (e instanceof GalatIsian) return { galat: e.message };
+    console.error("[Kreaitif] Gagal menyimpan koreksi:", e);
+    return { galat: "Gagal menyimpan. Coba lagi sebentar lagi." };
   }
   redirect(`/ide/${sesiId}`);
 }

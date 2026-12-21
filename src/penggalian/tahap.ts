@@ -65,3 +65,20 @@ export function tiketKeMarkdown(daftar: TiketBlueprint[]): string {
     )
     .join("\n\n");
 }
+
+/** Tahap yang hasilnya boleh dikoreksi langsung oleh Pengguna. */
+export const TAHAP_BISA_DIKOREKSI: readonly NamaTahap[] = ["glossary", "spec"];
+
+/** Tahap-tahap sesudah `tahap`. */
+export function tahapSesudah(tahap: NamaTahap): NamaTahap[] {
+  return URUTAN_TAHAP.slice(URUTAN_TAHAP.indexOf(tahap) + 1);
+}
+
+/**
+ * Urutan sebuah status sesi di antara tahap: posisi tahap yang menunggu dijalankan,
+ * atau sesudah tahap terakhir kalau `selesai`.
+ */
+export function posisiStatus(status: string): number {
+  const i = URUTAN_TAHAP.indexOf(status as NamaTahap);
+  return status === "selesai" ? URUTAN_TAHAP.length : i;
+}

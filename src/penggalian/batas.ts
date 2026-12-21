@@ -8,3 +8,5 @@ export const PANJANG_JAWABAN_MAKS = 500;
  * sementara sama dengan Awam.
  */
 export const BATAS_PUTARAN: Record<"awam" | "developer", number> = { awam: 6, developer: 6 };
+/** Panjang maksimal Hasil Tahap yang dikoreksi Pengguna. */
+export const PANJANG_HASIL_MAKS = 20000;

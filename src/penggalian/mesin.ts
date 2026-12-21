@@ -1,6 +1,6 @@
 // Mesin Penggalian: satu-satunya tempat logika Sesi Penggalian.
 // Antarmuka ini juga seam utama tes (lihat spec M0–M1).
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/db";
 import { hasilTahap, pemakaian, sesiPenggalian } from "@/db/schema";
@@ -9,10 +9,15 @@ import { promptSistemTahap, promptTahap, type BahanTahap } from "./prompt-tahap"
 import {
   skemaDaftarTiket,
   skemaDokumen,
+  LABEL_TAHAP,
+  posisiStatus,
+  TAHAP_BISA_DIKOREKSI,
   tahapBerikutnya,
+  tahapSesudah,
   tiketKeMarkdown,
   URUTAN_TAHAP,
   type NamaTahap,
+  type TiketBlueprint,
 } from "./tahap";
 import {
   catatJawaban,
@@ -30,10 +35,12 @@ import {
 } from "./pohon";
 import { GalatModel, type CatatanPemakaian, type PortModel } from "./port-model";
 import { promptPutaranLanjutan, promptPutaranPertama, promptSistemPenggalianAwam } from "./prompt";
-import { BATAS_PUTARAN, PANJANG_IDE, PANJANG_JAWABAN_MAKS } from "./batas";
+import { BATAS_PUTARAN, PANJANG_HASIL_MAKS, PANJANG_IDE, PANJANG_JAWABAN_MAKS } from "./batas";
 import { cariTarget, DAFTAR_TARGET } from "./target";
 
 export { PANJANG_IDE };
+
+type StatusSesi = (typeof sesiPenggalian.$inferSelect)["status"];
 
 export type Jawaban = { keputusanId: string; jawaban: string };
 
@@ -81,6 +88,80 @@ export function buatMesinPenggalian({ db, model }: { db: Db; model: PortModel })
     if (diperbarui.length === 0) {
       throw new GalatIsian("Jawaban sudah diubah di jendela lain. Muat ulang halaman lalu coba lagi.");
     }
+  }
+
+  /** Menjalankan satu tahap dengan AI lalu menyimpan hasilnya. */
+  async function jalankan(
+    userId: string,
+    sesi: { id: string; ide: string; targetEksekusi: string; pohon: PohonKeputusan; status: StatusSesi },
+    tahap: NamaTahap,
+  ) {
+    const hasilLama = await muatHasil(sesi.id);
+    const bahan: BahanTahap = {
+      ide: sesi.ide,
+      target: cariTarget(sesi.targetEksekusi) ?? DAFTAR_TARGET[0],
+      pohon: sesi.pohon,
+      glossary: hasilLama.glossary?.isi,
+      spec: hasilLama.spec?.isi,
+    };
+    const permintaan = { tahap, sistem: promptSistemTahap(tahap), prompt: promptTahap(tahap, bahan) };
+
+    let isi: string;
+    let daftarTiket = null;
+    try {
+      if (tahap === "tiket") {
+        const r = await model.hasilkan({ ...permintaan, skema: skemaDaftarTiket });
+        await simpanPemakaian(userId, sesi.id, r.pemakaian);
+        daftarTiket = r.hasil.tiket;
+        isi = tiketKeMarkdown(daftarTiket);
+      } else {
+        const r = await model.hasilkan({ ...permintaan, skema: skemaDokumen });
+        await simpanPemakaian(userId, sesi.id, r.pemakaian);
+        isi = r.hasil.isi.trim();
+      }
+    } catch (e) {
+      if (e instanceof GalatModel) await simpanPemakaian(userId, sesi.id, e.pemakaian);
+      throw e;
+    }
+    return { tahap, ...(await simpanHasil(sesi, tahap, { isi, daftarTiket })) };
+  }
+
+  /**
+   * Menyimpan Hasil Tahap `tahap`, menandai tahap sesudahnya usang, dan memindahkan status sesi
+   * ke tahap berikutnya. Status yang dimuat dipakai sebagai kunci: kalau sesi sudah berubah di
+   * jendela lain, penyimpanan ditolak.
+   */
+  async function simpanHasil(
+    sesi: { id: string; status: StatusSesi },
+    tahap: NamaTahap,
+    { isi, daftarTiket }: { isi: string; daftarTiket: TiketBlueprint[] | null },
+  ) {
+    const status = tahapBerikutnya(tahap);
+    await db.transaction(async (tx) => {
+      const maju = await tx
+        .update(sesiPenggalian)
+        .set({ status, updatedAt: new Date() })
+        .where(and(eq(sesiPenggalian.id, sesi.id), eq(sesiPenggalian.status, sesi.status)))
+        .returning({ id: sesiPenggalian.id });
+      if (maju.length === 0) {
+        throw new GalatIsian("Sesi ini sudah berubah di jendela lain. Muat ulang halaman.");
+      }
+      await tx
+        .insert(hasilTahap)
+        .values({ id: crypto.randomUUID(), sesiId: sesi.id, tahap, isi, daftarTiket })
+        .onConflictDoUpdate({
+          target: [hasilTahap.sesiId, hasilTahap.tahap],
+          set: { isi, daftarTiket, usang: false, updatedAt: new Date() },
+        });
+      const sesudah = tahapSesudah(tahap);
+      if (sesudah.length > 0) {
+        await tx
+          .update(hasilTahap)
+          .set({ usang: true, updatedAt: new Date() })
+          .where(and(eq(hasilTahap.sesiId, sesi.id), inArray(hasilTahap.tahap, sesudah)));
+      }
+    });
+    return { status };
   }
 
   /** Hasil Tahap sesi, per tahap. */
@@ -340,64 +421,69 @@ export function buatMesinPenggalian({ db, model }: { db: Db; model: PortModel })
           tahap === "selesai" ? "Blueprint sudah selesai disusun." : "Tanya-jawab belum ditutup.",
         );
       }
+      return jalankan(userId, sesi, tahap);
+    },
 
-      const hasilLama = await muatHasil(sesiId);
-      const bahan: BahanTahap = {
-        ide: sesi.ide,
-        target: cariTarget(sesi.targetEksekusi) ?? DAFTAR_TARGET[0],
-        pohon: sesi.pohon,
-        glossary: hasilLama.glossary?.isi,
-        spec: hasilLama.spec?.isi,
-      };
-      const permintaan = { tahap, sistem: promptSistemTahap(tahap), prompt: promptTahap(tahap, bahan) };
-
-      let isi: string;
-      let daftarTiket = null;
-      try {
-        if (tahap === "tiket") {
-          const r = await model.hasilkan({ ...permintaan, skema: skemaDaftarTiket });
-          await simpanPemakaian(userId, sesiId, r.pemakaian);
-          daftarTiket = r.hasil.tiket;
-          isi = tiketKeMarkdown(daftarTiket);
-        } else {
-          const r = await model.hasilkan({ ...permintaan, skema: skemaDokumen });
-          await simpanPemakaian(userId, sesiId, r.pemakaian);
-          isi = r.hasil.isi.trim();
-        }
-      } catch (e) {
-        if (e instanceof GalatModel) await simpanPemakaian(userId, sesiId, e.pemakaian);
-        throw e;
+    /**
+     * "Ulangi tahap ini": AI menyusun ulang satu tahap yang sudah punya hasil. Tahap sesudahnya
+     * ditandai usang dan harus disusun ulang sebelum Blueprint bisa diambil.
+     */
+    async ulangiTahap({ userId, sesiId, tahap }: { userId: string; sesiId: string; tahap: NamaTahap }) {
+      const sesi = await muatSesi(userId, sesiId);
+      if (!sesi) throw new GalatIsian("Sesi ini tidak ditemukan.");
+      if (posisiStatus(sesi.status) < URUTAN_TAHAP.indexOf(tahap)) {
+        throw new GalatIsian("Tahap sebelumnya perlu disusun dulu.");
       }
+      return jalankan(userId, sesi, tahap);
+    },
 
-      // Status dipakai sebagai kunci: dua klik bersamaan tidak memajukan tahap dua kali.
-      const statusBaru = tahapBerikutnya(tahap);
-      await db.transaction(async (tx) => {
-        const maju = await tx
-          .update(sesiPenggalian)
-          .set({ status: statusBaru, updatedAt: new Date() })
-          .where(and(eq(sesiPenggalian.id, sesiId), eq(sesiPenggalian.status, tahap)))
-          .returning({ id: sesiPenggalian.id });
-        if (maju.length === 0) {
-          throw new GalatIsian("Tahap ini sudah dijalankan di jendela lain. Muat ulang halaman.");
-        }
-        await tx
-          .insert(hasilTahap)
-          .values({ id: crypto.randomUUID(), sesiId, tahap, isi, daftarTiket })
-          .onConflictDoUpdate({
-            target: [hasilTahap.sesiId, hasilTahap.tahap],
-            set: { isi, daftarTiket, usang: false, updatedAt: new Date() },
-          });
-      });
-      return { tahap, status: statusBaru };
+    /**
+     * Pengguna mengoreksi isi Hasil Tahap Glossary atau Spec. Tahap sesudahnya ditandai usang,
+     * dan status sesi kembali ke tahap berikutnya supaya disusun ulang dari isi yang baru.
+     */
+    async koreksiTahap({
+      userId,
+      sesiId,
+      tahap,
+      isiBaru,
+    }: {
+      userId: string;
+      sesiId: string;
+      tahap: NamaTahap;
+      isiBaru: string;
+    }) {
+      if (!TAHAP_BISA_DIKOREKSI.includes(tahap)) {
+        throw new GalatIsian("Tahap ini tidak bisa dikoreksi langsung. Pakai Ulangi tahap ini.");
+      }
+      const sesi = await muatSesi(userId, sesiId);
+      if (!sesi) throw new GalatIsian("Sesi ini tidak ditemukan.");
+      const hasil = await muatHasil(sesiId);
+      const lama = hasil[tahap];
+      if (!lama || posisiStatus(sesi.status) <= URUTAN_TAHAP.indexOf(tahap)) {
+        throw new GalatIsian("Tahap ini belum disusun, atau perlu disusun ulang dulu.");
+      }
+      const isi = isiBaru.trim();
+      if (!isi) throw new GalatIsian("Isinya masih kosong.");
+      if (isi.length > PANJANG_HASIL_MAKS) {
+        throw new GalatIsian(`Isinya terlalu panjang (maksimal ${PANJANG_HASIL_MAKS} karakter).`);
+      }
+      if (isi === lama.isi) return { status: sesi.status };
+
+      return simpanHasil(sesi, tahap, { isi, daftarTiket: lama.daftarTiket });
     },
 
     /** Blueprint akhir: satu prompt besar yang terurut, sesuai Target Eksekusi. */
     async ambilBlueprint({ userId, sesiId }: { userId: string; sesiId: string }) {
       const sesi = await muatSesi(userId, sesiId);
       if (!sesi) throw new GalatIsian("Sesi ini tidak ditemukan.");
-      if (sesi.status !== "selesai") throw new GalatIsian("Blueprint belum selesai disusun.");
       const hasil = await muatHasil(sesiId);
       const { glossary, spec, tiket } = hasil;
+      const usang = URUTAN_TAHAP.filter((t) => hasil[t]?.usang);
+      if (usang.length > 0) {
+        const nama = usang.map((t) => `"${LABEL_TAHAP[t].judul}"`).join(" dan ");
+        throw new GalatIsian(`Tahap ${nama} perlu disusun ulang sebelum Blueprint bisa diambil.`);
+      }
+      if (sesi.status !== "selesai") throw new GalatIsian("Blueprint belum selesai disusun.");
       if (!glossary || !spec || !tiket?.daftarTiket) {
         throw new GalatIsian("Blueprint belum lengkap. Jalankan ulang tahap yang belum ada.");
       }

@@ -701,3 +701,102 @@ describe("tahap sampai Blueprint", () => {
     await expect(mesin.ambilBlueprint({ userId: "orang-lain", sesiId })).rejects.toThrow(GalatIsian);
   });
 });
+
+describe("koreksi dan ulang tahap", () => {
+  const dokumen = (judul: string) => ({ isi: `# ${judul}\n\n${"Isi yang cukup panjang untuk dokumen ini. ".repeat(8)}` });
+  const daftarTiket = (...judul: string[]) => ({
+    tiket: judul.map((j) => ({
+      judul: j,
+      tujuan: `Setelah ini Anda bisa mencoba ${j}.`,
+      perintah: `Kerjakan ${j} dengan lengkap memakai istilah dari daftar istilah, tanpa merusak yang sudah ada.`,
+      periksa: [`${j} tampil`],
+    })),
+  });
+
+  /** Sesi yang sudah melewati semua tahap; `lanjutan` = jawaban model untuk panggilan sesudahnya. */
+  async function sesiSelesai(...lanjutan: unknown[]) {
+    const { mesin, panggilan } = modelPalsu(
+      { keputusan: [keputusan("a"), keputusan("b"), keputusan("c")] },
+      tanpaPerubahan,
+      dokumen("Daftar istilah"),
+      dokumen("Rancangan aplikasi"),
+      daftarTiket("Tampilan dasar", "Fitur lama"),
+      ...lanjutan,
+    );
+    const { sesiId, putaran } = await mulai(mesin);
+    await mesin.kirimJawaban({ userId: USER_ID, sesiId, jawaban: rekomendasi(putaran) });
+    await mesin.tutupPenggalian({ userId: USER_ID, sesiId });
+    for (let i = 0; i < 3; i++) await mesin.jalankanTahap({ userId: USER_ID, sesiId });
+    return { mesin, panggilan, sesiId };
+  }
+
+  it("koreksi Spec membuat Tiket usang dan Blueprint ditolak sampai tahap Tiket disusun ulang", async () => {
+    const { mesin, panggilan, sesiId } = await sesiSelesai(daftarTiket("Tampilan dasar", "Fitur baru"));
+    const spekBaru = "# Rancangan aplikasi\n\nHanya guru yang memakai aplikasi ini.";
+
+    expect(
+      await mesin.koreksiTahap({ userId: USER_ID, sesiId, tahap: "spec", isiBaru: spekBaru }),
+    ).toEqual({ status: "tiket" });
+
+    let data = await mesin.ambilSesi({ userId: USER_ID, sesiId });
+    expect(data?.hasil.spec).toMatchObject({ isi: spekBaru, usang: false });
+    expect(data?.hasil.tiket?.usang).toBe(true);
+    expect(data?.hasil.glossary?.usang).toBe(false);
+    await expect(mesin.ambilBlueprint({ userId: USER_ID, sesiId })).rejects.toThrow("disusun ulang");
+
+    await mesin.jalankanTahap({ userId: USER_ID, sesiId });
+    // Tahap Tiket yang disusun ulang membaca Spec hasil koreksi.
+    expect(panggilan.at(-1)).toContain("Hanya guru yang memakai aplikasi ini.");
+    data = await mesin.ambilSesi({ userId: USER_ID, sesiId });
+    expect(data?.sesi.status).toBe("selesai");
+    expect(data?.hasil.tiket?.usang).toBe(false);
+    const { teks } = await mesin.ambilBlueprint({ userId: USER_ID, sesiId });
+    expect(teks).toContain("Fitur baru");
+    expect(teks).not.toContain("Fitur lama");
+  });
+
+  it("ulangi Glossary membuat Spec dan Tiket usang, lalu keduanya disusun ulang berurutan", async () => {
+    const { mesin, sesiId } = await sesiSelesai(
+      dokumen("Daftar istilah versi dua"),
+      dokumen("Rancangan aplikasi versi dua"),
+      daftarTiket("Tampilan dasar", "Fitur kedua"),
+    );
+
+    expect(await mesin.ulangiTahap({ userId: USER_ID, sesiId, tahap: "glossary" })).toEqual({
+      tahap: "glossary",
+      status: "spec",
+    });
+    let data = await mesin.ambilSesi({ userId: USER_ID, sesiId });
+    expect(data?.hasil.glossary?.isi).toContain("versi dua");
+    expect([data?.hasil.spec?.usang, data?.hasil.tiket?.usang]).toEqual([true, true]);
+
+    // Tiket belum bisa diulang selama Spec masih usang.
+    await expect(mesin.ulangiTahap({ userId: USER_ID, sesiId, tahap: "tiket" })).rejects.toThrow(
+      GalatIsian,
+    );
+
+    await mesin.jalankanTahap({ userId: USER_ID, sesiId });
+    data = await mesin.ambilSesi({ userId: USER_ID, sesiId });
+    expect(data?.sesi.status).toBe("tiket");
+    expect([data?.hasil.spec?.usang, data?.hasil.tiket?.usang]).toEqual([false, true]);
+
+    await mesin.jalankanTahap({ userId: USER_ID, sesiId });
+    expect((await mesin.ambilBlueprint({ userId: USER_ID, sesiId })).teks).toContain("Fitur kedua");
+  });
+
+  it("menolak koreksi tahap Tiket, isi kosong, dan tahap yang belum disusun", async () => {
+    const { mesin, sesiId } = await sesiSelesai();
+    const koreksi = (tahap: "glossary" | "spec" | "tiket", isiBaru: string) =>
+      mesin.koreksiTahap({ userId: USER_ID, sesiId, tahap, isiBaru });
+
+    await expect(koreksi("tiket", "isi baru")).rejects.toThrow(GalatIsian);
+    await expect(koreksi("spec", "   ")).rejects.toThrow(GalatIsian);
+
+    // Setelah koreksi Glossary, Spec perlu disusun ulang dan belum bisa dikoreksi.
+    await koreksi("glossary", "# Daftar istilah\n\n**Kuis**: latihan pecahan.");
+    await expect(koreksi("spec", "isi baru")).rejects.toThrow("disusun ulang");
+    await expect(mesin.koreksiTahap({ userId: "orang-lain", sesiId, tahap: "glossary", isiBaru: "x" })).rejects.toThrow(
+      GalatIsian,
+    );
+  });
+});
