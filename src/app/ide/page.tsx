@@ -24,17 +24,23 @@ async function IsiIdeSaya() {
   if (!sesi) redirect("/masuk");
 
   return (
-    <section className="space-y-6">
-      <header className="flex items-start justify-between gap-4">
-        <div className="space-y-1">
-          <h1 className="text-2xl font-semibold tracking-tight">Ide Saya</h1>
-          <p className="text-muted">Masuk sebagai {sesi.user.name || sesi.user.email}</p>
+    <section className="space-y-10">
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0 space-y-1">
+          <h1 className="text-3xl font-semibold tracking-tight">Ide Saya</h1>
+          <p className="text-muted">
+            Masuk sebagai
+            <span className="block wrap-anywhere text-foreground">{sesi.user.name || sesi.user.email}</span>
+          </p>
         </div>
         <TombolKeluar />
       </header>
-      <p className="rounded-md border border-dashed border-line p-6 text-muted">
-        Belum ada Ide. Fitur menulis Ide dan Sesi Penggalian sedang dibangun.
-      </p>
+      <div className="space-y-2 rounded-md border border-dashed border-line px-6 py-10 text-center">
+        <p className="font-medium">Belum ada Ide</p>
+        <p className="mx-auto max-w-[48ch] text-muted">
+          Fitur menulis Ide dan Sesi Penggalian sedang dibangun.
+        </p>
+      </div>
     </section>
   );
 }

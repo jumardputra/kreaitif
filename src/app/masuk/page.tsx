@@ -11,12 +11,13 @@ export const metadata: Metadata = {
 
 export default function Masuk({ searchParams }: PageProps<"/masuk">) {
   return (
-    <section className="mx-auto max-w-sm space-y-6">
+    <section className="mx-auto max-w-sm space-y-8 sm:pt-6">
       <header className="space-y-2">
-        <h1 className="text-2xl font-semibold tracking-tight">Masuk ke Kreaitif</h1>
+        <h1 className="text-3xl font-semibold tracking-tight">Masuk ke Kreaitif</h1>
         <p className="text-muted">Tidak perlu membuat password.</p>
       </header>
-      <Suspense>
+      {/* Tinggi cadangan mencegah halaman melompat saat formulir dimuat. */}
+      <Suspense fallback={<div className="h-32" aria-busy />}>
         <IsiMasuk searchParams={searchParams} />
       </Suspense>
     </section>

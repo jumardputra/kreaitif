@@ -20,7 +20,7 @@ export function TombolKeluar() {
       type="button"
       onClick={onKeluar}
       disabled={keluar}
-      className="rounded-md border border-line px-3 py-2 text-sm hover:bg-accent-soft disabled:opacity-60"
+      className="tombol-garis text-sm"
     >
       {keluar ? "Keluar…" : "Keluar"}
     </button>

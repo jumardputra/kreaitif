@@ -13,4 +13,4 @@
 - [x] Sesi login disimpan di database dan bertahan setelah browser ditutup
 - [x] Logout menghapus sesi login
 - [x] Halaman yang dilindungi mengarahkan Pengguna yang belum login ke halaman login
-- [ ] Tes dijalankan dengan PostgreSQL asli di Docker, baik lokal maupun di CI (lolos dengan PGlite lokal; CI belum jalan)
+- [ ] Tes dijalankan dengan PostgreSQL asli di Docker, baik lokal maupun di CI (CI lolos dengan PostgreSQL 17; lokal belum karena Docker belum terpasang)
