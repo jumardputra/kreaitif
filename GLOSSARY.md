@@ -56,6 +56,10 @@ _Avoid_: preset, contoh
 Satuan saldo yang dipakai Pengguna untuk membayar pemakaian AI di Kreaitif. Pengguna yang memakai API key sendiri tidak memakai Kredit.
 _Avoid_: token, poin, saldo
 
+**Kuota**:
+Batas pemakaian AI gratis setiap Pengguna dalam satu bulan kalender, ditampilkan sebagai perkiraan jumlah Blueprint. Terisi lagi setiap tanggal 1. Berbeda dari Kredit, yang dibeli.
+_Avoid_: jatah, limit
+
 **Pemakaian**:
 Catatan satu panggilan AI atas nama Pengguna: tahap, model, jumlah token, dan biayanya. Kredit dan kuota dihitung dari Pemakaian.
 _Avoid_: log, usage, transaksi
@@ -69,6 +73,7 @@ _Avoid_: log, usage, transaksi
 - Setiap **Sesi Penggalian** punya satu **Mode** dan satu **Target Eksekusi**, dipilih di awal
 - Sebuah **Ide** boleh dimulai dari satu **Template Ide**
 - Setiap **Putaran** yang dijalankan dengan API key Kreaitif mengurangi **Kredit** Pengguna
+- **Pemakaian** satu bulan kalender mengurangi **Kuota** Pengguna; panggilan AI ditolak kalau Kuota habis
 
 ## Flagged ambiguities
 

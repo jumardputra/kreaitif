@@ -1,6 +1,6 @@
 // Mesin Penggalian: satu-satunya tempat logika Sesi Penggalian.
 // Antarmuka ini juga seam utama tes (lihat spec M0–M1).
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, sql, sum } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/db";
 import { hasilTahap, pemakaian, sesiPenggalian } from "@/db/schema";
@@ -33,7 +33,13 @@ import {
   type Keputusan,
   type PohonKeputusan,
 } from "./pohon";
-import { GalatModel, type CatatanPemakaian, type PortModel } from "./port-model";
+import { bulanKuota, formatTanggal, kuotaDariEnv, type KonfigurasiKuota } from "./kuota";
+import {
+  GalatModel,
+  type CatatanPemakaian,
+  type PermintaanModel,
+  type PortModel,
+} from "./port-model";
 import { promptPutaranLanjutan, promptPutaranPertama, promptSistemPenggalianAwam } from "./prompt";
 import { BATAS_PUTARAN, PANJANG_HASIL_MAKS, PANJANG_IDE, PANJANG_JAWABAN_MAKS } from "./batas";
 import { cariTarget, DAFTAR_TARGET } from "./target";
@@ -55,7 +61,41 @@ const skemaPutaranPertama = z.object({
 
 export type Putaran = { nomor: number; keputusan: Keputusan[] };
 
-export function buatMesinPenggalian({ db, model }: { db: Db; model: PortModel }) {
+/** Kuota gratis bulan ini habis. Pesannya aman ditampilkan dan menyebut tanggal isi ulang. */
+export class GalatKuota extends GalatIsian {
+  name = "GalatKuota";
+}
+
+export function buatMesinPenggalian({
+  db,
+  model,
+  kuota = kuotaDariEnv(),
+}: {
+  db: Db;
+  model: PortModel;
+  kuota?: KonfigurasiKuota;
+}) {
+  /** Total biaya Pemakaian Pengguna sejak awal bulan kalender ini. */
+  async function terpakaiBulanIni(userId: string) {
+    const { awal } = bulanKuota(kuota.sekarang());
+    const [baris] = await db
+      .select({ total: sum(pemakaian.biaya) })
+      .from(pemakaian)
+      .where(and(eq(pemakaian.userId, userId), gte(pemakaian.createdAt, awal)));
+    return Number(baris?.total ?? 0);
+  }
+
+  /** Penjaga Kuota: dipanggil sebelum setiap panggilan Port Model. */
+  async function hasilkanAI<T>(userId: string, permintaan: PermintaanModel<T>) {
+    if ((await terpakaiBulanIni(userId)) >= kuota.batasBulanan) {
+      const { isiUlang } = bulanKuota(kuota.sekarang());
+      throw new GalatKuota(
+        `Kuota gratis Anda bulan ini sudah habis. Kuota terisi lagi pada ${formatTanggal(isiUlang)}. Pekerjaan Anda tetap tersimpan.`,
+      );
+    }
+    return model.hasilkan(permintaan);
+  }
+
   async function simpanPemakaian(userId: string, sesiId: string | null, daftar: CatatanPemakaian[]) {
     if (daftar.length === 0) return;
     await db
@@ -110,12 +150,12 @@ export function buatMesinPenggalian({ db, model }: { db: Db; model: PortModel })
     let daftarTiket = null;
     try {
       if (tahap === "tiket") {
-        const r = await model.hasilkan({ ...permintaan, skema: skemaDaftarTiket });
+        const r = await hasilkanAI(userId, { ...permintaan, skema: skemaDaftarTiket });
         await simpanPemakaian(userId, sesi.id, r.pemakaian);
         daftarTiket = r.hasil.tiket;
         isi = tiketKeMarkdown(daftarTiket);
       } else {
-        const r = await model.hasilkan({ ...permintaan, skema: skemaDokumen });
+        const r = await hasilkanAI(userId, { ...permintaan, skema: skemaDokumen });
         await simpanPemakaian(userId, sesi.id, r.pemakaian);
         isi = r.hasil.isi.trim();
       }
@@ -216,7 +256,7 @@ export function buatMesinPenggalian({ db, model }: { db: Db; model: PortModel })
       const kosong: PohonKeputusan = { keputusan: [] };
       let hasil;
       try {
-        hasil = await model.hasilkan({
+        hasil = await hasilkanAI(userId, {
           tahap: "penggalian",
           skema: skemaPutaranPertama,
           sistem: promptSistemPenggalianAwam(),
@@ -302,7 +342,7 @@ export function buatMesinPenggalian({ db, model }: { db: Db; model: PortModel })
 
       let hasil;
       try {
-        hasil = await model.hasilkan({
+        hasil = await hasilkanAI(userId, {
           tahap: "penggalian",
           skema: skemaPerubahan,
           sistem: promptSistemPenggalianAwam(),
@@ -390,6 +430,38 @@ export function buatMesinPenggalian({ db, model }: { db: Db; model: PortModel })
         .where(and(eq(sesiPenggalian.id, sesiId), eq(sesiPenggalian.userId, userId)))
         .returning({ id: sesiPenggalian.id });
       if (dihapus.length === 0) throw new GalatIsian("Ide ini tidak ditemukan atau sudah dihapus.");
+    },
+
+    /**
+     * Sisa kuota bulan ini sebagai perkiraan jumlah Blueprint. Rata-rata biaya per Blueprint
+     * dihitung dari sesi yang sudah selesai; selama datanya belum cukup, dipakai nilai awal dari
+     * konfigurasi.
+     */
+    async sisaKuota({ userId }: { userId: string }) {
+      const terpakai = await terpakaiBulanIni(userId);
+      const perSesi = db
+        .select({ biaya: sum(pemakaian.biaya).as("biaya") })
+        .from(pemakaian)
+        .innerJoin(sesiPenggalian, eq(pemakaian.sesiId, sesiPenggalian.id))
+        .where(eq(sesiPenggalian.status, "selesai"))
+        .groupBy(pemakaian.sesiId)
+        .as("per_sesi");
+      const [rata] = await db
+        .select({
+          jumlah: sql<number>`count(*)::int`,
+          rata: sql<string | null>`avg(${perSesi.biaya})`,
+        })
+        .from(perSesi);
+      const biayaBlueprint =
+        rata && rata.jumlah >= kuota.minimalData && Number(rata.rata) > 0
+          ? Number(rata.rata)
+          : kuota.biayaAwalBlueprint;
+      const sisa = Math.max(0, kuota.batasBulanan - terpakai);
+      return {
+        habis: terpakai >= kuota.batasBulanan,
+        perkiraanBlueprint: Math.floor(sisa / biayaBlueprint),
+        isiUlang: formatTanggal(bulanKuota(kuota.sekarang()).isiUlang),
+      };
     },
 
     /** Sesi Penggalian milik Pengguna, yang terbaru dulu. */

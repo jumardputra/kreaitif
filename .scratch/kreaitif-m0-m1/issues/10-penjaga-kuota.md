@@ -4,11 +4,11 @@
 
 **Blocked by:** 04 (Ide menjadi Putaran pertama)
 
-**Status:** ready-for-agent
+**Status:** done. Bulan kalender mengikuti WIB. Nilai bawaan (1 USD per bulan, 0.15 USD per Blueprint) perlu disetel setelah ada biaya sungguhan dari OpenRouter.
 
-- [ ] Batas kuota bulanan disimpan sebagai nilai biaya dan dikonfigurasi lewat environment
-- [ ] Penjaga Kuota dipanggil sebelum setiap panggilan Port Model, dan menolak panggilan kalau total Pemakaian Pengguna bulan ini sudah melewati batas
-- [ ] Sisa kuota ditampilkan sebagai perkiraan jumlah Blueprint, dihitung dari rata-rata biaya per Blueprint (dengan nilai awal dari konfigurasi selama data belum cukup)
-- [ ] Pesan kuota habis menyebutkan tanggal isi ulang
-- [ ] Kuota dihitung per bulan kalender
-- [ ] Tes lewat Mesin Penggalian: Pengguna dengan kuota habis ditolak sebelum Port Model palsu dipanggil; Pemakaian bulan lalu tidak dihitung
+- [x] Batas kuota bulanan disimpan sebagai nilai biaya dan dikonfigurasi lewat environment
+- [x] Penjaga Kuota dipanggil sebelum setiap panggilan Port Model, dan menolak panggilan kalau total Pemakaian Pengguna bulan ini sudah melewati batas
+- [x] Sisa kuota ditampilkan sebagai perkiraan jumlah Blueprint, dihitung dari rata-rata biaya per Blueprint (dengan nilai awal dari konfigurasi selama data belum cukup)
+- [x] Pesan kuota habis menyebutkan tanggal isi ulang
+- [x] Kuota dihitung per bulan kalender
+- [x] Tes lewat Mesin Penggalian: Pengguna dengan kuota habis ditolak sebelum Port Model palsu dipanggil; Pemakaian bulan lalu tidak dihitung

@@ -3,7 +3,8 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, inject, it } from "vitest";
 import { createDb } from "@/db";
 import { hasilTahap, pemakaian, sesiPenggalian, user } from "@/db/schema";
-import { buatMesinPenggalian, GalatIsian } from "./mesin";
+import { bulanKuota } from "./kuota";
+import { buatMesinPenggalian, GalatIsian, GalatKuota } from "./mesin";
 import { buatPortModel, GalatModel } from "./port-model";
 
 const db = createDb(inject("testDatabaseUrl"));
@@ -13,6 +14,7 @@ const IDE = "Kuis pecahan untuk siswa kelas 5 dengan nilai yang langsung muncul.
 const USER_ID = "guru-1";
 
 beforeEach(async () => {
+  kuotaUji = { ...KUOTA_BAWAAN };
   await db.delete(pemakaian);
   await db.delete(user); // Sesi Penggalian ikut terhapus (cascade)
   await db.insert(user).values({ id: USER_ID, name: "Bu Guru", email: "guru@sekolah.test" });
@@ -55,9 +57,19 @@ function modelPalsu(...jawaban: unknown[]) {
   const mesin = buatMesinPenggalian({
     db,
     model: buatPortModel(() => ({ model, nama: "model-palsu" })),
+    kuota: kuotaUji,
   });
   return { mesin, panggilan };
 }
+
+/** Kuota yang dipakai tes; tes Penjaga Kuota mengubahnya lalu mengembalikannya. */
+const KUOTA_BAWAAN = {
+  batasBulanan: 1,
+  biayaAwalBlueprint: 0.1,
+  minimalData: 2,
+  sekarang: () => new Date(),
+};
+let kuotaUji = { ...KUOTA_BAWAAN };
 
 const mulai = (mesin: ReturnType<typeof modelPalsu>["mesin"]) =>
   mesin.mulaiSesi({ userId: USER_ID, ide: IDE, mode: "awam", targetEksekusi: "claude" });
@@ -798,5 +810,100 @@ describe("koreksi dan ulang tahap", () => {
     await expect(mesin.koreksiTahap({ userId: "orang-lain", sesiId, tahap: "glossary", isiBaru: "x" })).rejects.toThrow(
       GalatIsian,
     );
+  });
+});
+
+describe("Penjaga Kuota", () => {
+  /** Pemakaian tiruan milik `userId` dengan biaya dan waktu tertentu. */
+  const catatPemakaian = (biaya: number, createdAt: Date, userId = USER_ID, sesiId: string | null = null) =>
+    db.insert(pemakaian).values({
+      id: crypto.randomUUID(),
+      userId,
+      sesiId,
+      tahap: "penggalian",
+      model: "model-palsu",
+      tokenMasuk: 1,
+      tokenKeluar: 1,
+      biaya,
+      createdAt,
+    });
+
+  it("menolak Pengguna yang kuotanya habis sebelum Port Model dipanggil", async () => {
+    kuotaUji.sekarang = () => new Date("2027-03-15T05:00:00Z");
+    await catatPemakaian(1.2, new Date("2027-03-02T00:00:00Z"));
+    const { mesin, panggilan } = modelPalsu({ keputusan: [keputusan("a"), keputusan("b"), keputusan("c")] });
+
+    const galat = await mulai(mesin).catch((e: unknown) => e);
+    expect(galat).toBeInstanceOf(GalatKuota);
+    expect((galat as Error).message).toContain("1 April 2027");
+    expect(panggilan).toHaveLength(0);
+    expect(await db.select().from(sesiPenggalian)).toHaveLength(0);
+    expect(await mesin.sisaKuota({ userId: USER_ID })).toEqual({
+      habis: true,
+      perkiraanBlueprint: 0,
+      isiUlang: "1 April 2027",
+    });
+  });
+
+  it("menolak tahap berikutnya ketika kuota habis di tengah sesi, tanpa memajukan status", async () => {
+    // Setiap panggilan model tiruan berbiaya 0.002.
+    kuotaUji.batasBulanan = 0.005;
+    const { mesin, panggilan } = modelPalsu(
+      { keputusan: [keputusan("a"), keputusan("b"), keputusan("c")] },
+      tanpaPerubahan,
+      { isi: "x".repeat(250) },
+    );
+    const { sesiId, putaran } = await mulai(mesin);
+    await mesin.kirimJawaban({ userId: USER_ID, sesiId, jawaban: rekomendasi(putaran) });
+    await mesin.tutupPenggalian({ userId: USER_ID, sesiId });
+    await mesin.jalankanTahap({ userId: USER_ID, sesiId }); // terpakai 0.004 < 0.005: masih boleh
+
+    await expect(mesin.jalankanTahap({ userId: USER_ID, sesiId })).rejects.toThrow(GalatKuota);
+    expect(panggilan).toHaveLength(3);
+    expect((await mesin.ambilSesi({ userId: USER_ID, sesiId }))?.sesi.status).toBe("spec");
+  });
+
+  it("tidak menghitung Pemakaian bulan lalu maupun milik Pengguna lain", async () => {
+    // 1 Maret 2027 pukul 03.00 WIB masih bulan Maret, walau di UTC masih 28 Februari.
+    kuotaUji.sekarang = () => new Date("2027-02-28T20:00:00Z");
+    await catatPemakaian(5, new Date("2027-02-28T16:59:00Z")); // 23.59 WIB, 28 Februari
+    await db.insert(user).values({ id: "guru-2", name: "Pak Guru", email: "pak@sekolah.test" });
+    await catatPemakaian(5, new Date("2027-02-28T19:00:00Z"), "guru-2");
+    await catatPemakaian(0.3, new Date("2027-02-28T17:00:00Z")); // 00.00 WIB, 1 Maret
+    const { mesin, panggilan } = modelPalsu({ keputusan: [keputusan("a"), keputusan("b"), keputusan("c")] });
+
+    await mulai(mesin);
+    expect(panggilan).toHaveLength(1);
+    // Sisa 0.7 - 0.002 dibagi nilai awal 0.1 per Blueprint.
+    expect(await mesin.sisaKuota({ userId: USER_ID })).toEqual({
+      habis: false,
+      perkiraanBlueprint: 6,
+      isiUlang: "1 April 2027",
+    });
+  });
+
+  it("memakai rata-rata biaya Blueprint selesai setelah datanya cukup", async () => {
+    const { mesin } = modelPalsu();
+    for (const [i, biaya] of [0.2, 0.3].entries()) {
+      const id = `selesai-${i}`;
+      await db.insert(sesiPenggalian).values({
+        id,
+        userId: "guru-1",
+        ide: IDE,
+        mode: "awam",
+        targetEksekusi: "claude",
+        status: "selesai",
+        pohon: { keputusan: [] },
+      });
+      await catatPemakaian(biaya, new Date("2026-01-01T00:00:00Z"), USER_ID, id);
+    }
+    // Rata-rata 0.25; sisa kuota 1 (Pemakaian di atas sudah bulan lalu).
+    expect((await mesin.sisaKuota({ userId: USER_ID })).perkiraanBlueprint).toBe(4);
+  });
+
+  it("bulan kalender mengikuti WIB", () => {
+    const { awal, isiUlang } = bulanKuota(new Date("2027-12-31T18:00:00Z"));
+    expect(awal.toISOString()).toBe("2027-12-31T17:00:00.000Z");
+    expect(isiUlang.toISOString()).toBe("2028-01-31T17:00:00.000Z");
   });
 });
