@@ -2,7 +2,7 @@ import { MockLanguageModelV4 } from "ai/test";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, inject, it } from "vitest";
 import { createDb } from "@/db";
-import { pemakaian, sesiPenggalian, user } from "@/db/schema";
+import { hasilTahap, pemakaian, sesiPenggalian, user } from "@/db/schema";
 import { buatMesinPenggalian, GalatIsian } from "./mesin";
 import { buatPortModel, GalatModel } from "./port-model";
 
@@ -608,5 +608,96 @@ describe("daftar dan hapus sesi", () => {
     expect(await mesin.daftarSesi({ userId: ORANG_LAIN })).toEqual([]);
     await expect(mesin.hapusSesi({ userId: ORANG_LAIN, sesiId })).rejects.toThrow(GalatIsian);
     expect(await mesin.ambilSesi({ userId: USER_ID, sesiId })).not.toBeNull();
+  });
+});
+
+describe("tahap sampai Blueprint", () => {
+  const dokumen = (judul: string) => ({ isi: `# ${judul}\n\n${"Isi yang cukup panjang untuk dokumen ini. ".repeat(8)}` });
+  const tiketContoh = (judul: string) => ({
+    judul,
+    tujuan: `Setelah ini Anda bisa mencoba ${judul}.`,
+    perintah: `Kerjakan ${judul} dengan lengkap memakai istilah dari daftar istilah, tanpa merusak yang sudah ada.`,
+    periksa: [`${judul} tampil di layar`],
+  });
+
+  /** Sesi yang Penggaliannya sudah ditutup. */
+  async function sesiDitutup(...jawabanTahap: unknown[]) {
+    const { mesin, panggilan } = modelPalsu(
+      { keputusan: [keputusan("a"), keputusan("b"), keputusan("c")] },
+      tanpaPerubahan,
+      ...jawabanTahap,
+    );
+    const { sesiId, putaran } = await mulai(mesin);
+    await mesin.kirimJawaban({ userId: USER_ID, sesiId, jawaban: rekomendasi(putaran) });
+    await mesin.tutupPenggalian({ userId: USER_ID, sesiId });
+    return { mesin, panggilan, sesiId };
+  }
+
+  it("sesi yang ditutup melewati semua tahap sampai selesai, dan Blueprint memuat semua Tiket berurutan", async () => {
+    const { mesin, panggilan, sesiId } = await sesiDitutup(
+      dokumen("Daftar istilah"),
+      dokumen("Rancangan aplikasi"),
+      { tiket: [tiketContoh("Tampilan dasar"), tiketContoh("Mengerjakan kuis"), tiketContoh("Melihat nilai")] },
+    );
+
+    expect(await mesin.jalankanTahap({ userId: USER_ID, sesiId })).toEqual({ tahap: "glossary", status: "spec" });
+    expect(await mesin.jalankanTahap({ userId: USER_ID, sesiId })).toEqual({ tahap: "spec", status: "tiket" });
+    expect(await mesin.jalankanTahap({ userId: USER_ID, sesiId })).toEqual({ tahap: "tiket", status: "selesai" });
+
+    // Tahap Spec membaca daftar istilah dan jawaban, tidak pernah transkrip Putaran.
+    expect(panggilan[3]).toContain("Daftar istilah");
+    expect(panggilan[3]).toContain("Jawaban: Ya");
+    expect(panggilan[4]).toContain("Rancangan aplikasi");
+
+    const data = await mesin.ambilSesi({ userId: USER_ID, sesiId });
+    expect(data?.sesi.status).toBe("selesai");
+    expect(data?.hasil.glossary?.isi).toContain("# Daftar istilah");
+    expect(data?.hasil.tiket?.isi).toContain("## Langkah 3: Melihat nilai");
+
+    const { teks, target } = await mesin.ambilBlueprint({ userId: USER_ID, sesiId });
+    expect(target.id).toBe("claude");
+    const posisi = ["Tampilan dasar", "Mengerjakan kuis", "Melihat nilai"].map((j) => teks.indexOf(`: ${j}`));
+    expect(posisi.every((p) => p > 0)).toBe(true);
+    expect(posisi).toEqual([...posisi].sort((a, b) => a - b));
+    expect(teks).toContain("Langkah 1 dari 3");
+    expect(teks).toContain(IDE);
+
+    // Setiap tahap mencatat Pemakaian.
+    const tahapTercatat = (await db.select().from(pemakaian).where(eq(pemakaian.sesiId, sesiId))).map((p) => p.tahap);
+    expect(tahapTercatat).toEqual(expect.arrayContaining(["glossary", "spec", "tiket"]));
+  });
+
+  it("tahap tidak bisa dijalankan sebelum Penggalian ditutup atau setelah selesai, dan Blueprint belum bisa diambil", async () => {
+    const { mesin, panggilan } = modelPalsu({ keputusan: [keputusan("a"), keputusan("b"), keputusan("c")] });
+    const { sesiId } = await mulai(mesin);
+    const jumlah = panggilan.length;
+
+    await expect(mesin.jalankanTahap({ userId: USER_ID, sesiId })).rejects.toThrow("belum ditutup");
+    await expect(mesin.ambilBlueprint({ userId: USER_ID, sesiId })).rejects.toThrow(GalatIsian);
+    expect(panggilan).toHaveLength(jumlah);
+  });
+
+  it("output tahap yang tidak valid gagal tanpa memajukan status", async () => {
+    const { mesin, sesiId } = await sesiDitutup({ isi: "terlalu pendek" }, { isi: "masih pendek" });
+
+    await expect(mesin.jalankanTahap({ userId: USER_ID, sesiId })).rejects.toThrow(GalatModel);
+    const data = await mesin.ambilSesi({ userId: USER_ID, sesiId });
+    expect(data?.sesi.status).toBe("glossary");
+    expect(data?.hasil.glossary).toBeUndefined();
+  });
+
+  it("menghapus sesi juga menghapus Hasil Tahap", async () => {
+    const { mesin, sesiId } = await sesiDitutup(dokumen("Daftar istilah"));
+    await mesin.jalankanTahap({ userId: USER_ID, sesiId });
+    expect(await db.select().from(hasilTahap)).toHaveLength(1);
+
+    await mesin.hapusSesi({ userId: USER_ID, sesiId });
+    expect(await db.select().from(hasilTahap)).toHaveLength(0);
+  });
+
+  it("Pengguna lain tidak bisa menjalankan tahap atau mengambil Blueprint orang lain", async () => {
+    const { mesin, sesiId } = await sesiDitutup(dokumen("Daftar istilah"));
+    await expect(mesin.jalankanTahap({ userId: "orang-lain", sesiId })).rejects.toThrow(GalatIsian);
+    await expect(mesin.ambilBlueprint({ userId: "orang-lain", sesiId })).rejects.toThrow(GalatIsian);
   });
 });

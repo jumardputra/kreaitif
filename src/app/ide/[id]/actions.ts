@@ -85,3 +85,18 @@ export async function ubahJawabanAction(
   }
   redirect(`/ide/${sesiId}`);
 }
+
+export type HasilTahapAction = { galat: string } | null;
+
+/** Menjalankan tahap berikutnya (Glossary, Spec, atau Tiket). */
+export async function jalankanTahapAction(sesiId: string): Promise<HasilTahapAction> {
+  const user = await wajibMasuk();
+  try {
+    await getMesinPenggalian().jalankanTahap({ userId: user.id, sesiId });
+  } catch (e) {
+    if (e instanceof GalatIsian) return { galat: e.message };
+    console.error("[Kreaitif] Gagal menjalankan tahap:", e);
+    return { galat: "Kreaitif belum bisa menyusun tahap ini. Coba lagi sebentar lagi." };
+  }
+  redirect(`/ide/${sesiId}`);
+}

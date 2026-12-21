@@ -7,8 +7,10 @@ import {
   pgTable,
   text,
   timestamp,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 import type { PohonKeputusan } from "@/penggalian/pohon";
+import type { TiketBlueprint } from "@/penggalian/tahap";
 
 // ---------------------------------------------------------------------------
 // Login (Better Auth, ADR-0003). Nama kolom mengikuti skema bawaan Better Auth;
@@ -121,4 +123,26 @@ export const pemakaian = pgTable(
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (t) => [index("pemakaian_user_id_created_at_idx").on(t.userId, t.createdAt)],
+);
+
+/**
+ * Hasil Tahap: isi tahap Glossary, Spec, atau Tiket dalam Markdown. `tiket` juga menyimpan
+ * daftar Tiket terstruktur untuk merakit Blueprint. Ikut terhapus bersama sesinya.
+ */
+export const hasilTahap = pgTable(
+  "hasil_tahap",
+  {
+    id: text("id").primaryKey(),
+    sesiId: text("sesi_id")
+      .notNull()
+      .references(() => sesiPenggalian.id, { onDelete: "cascade" }),
+    tahap: text("tahap", { enum: ["glossary", "spec", "tiket"] }).notNull(),
+    isi: text("isi").notNull(),
+    daftarTiket: jsonb("daftar_tiket").$type<TiketBlueprint[]>(),
+    /** Tahap sebelumnya dikoreksi atau diulang sesudah tahap ini dibuat (tiket 09). */
+    usang: boolean("usang").notNull().default(false),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("hasil_tahap_sesi_tahap_idx").on(t.sesiId, t.tahap)],
 );

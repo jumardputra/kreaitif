@@ -4,13 +4,13 @@
 
 **Blocked by:** 05 (Menjawab Putaran sampai Penggalian ditutup)
 
-**Status:** ready-for-agent
+**Status:** done. Kualitas prompt tahap belum dicoba dengan AI sungguhan (menunggu OPENROUTER_API_KEY); penyetelannya di tiket 13.
 
-- [ ] `jalankanTahap(sesi)` menjalankan tahap berikutnya sesuai status: `glossary` → `spec` → `tiket` → `selesai`
-- [ ] Setiap tahap hanya membaca Pohon Keputusan dan Hasil Tahap sebelumnya, tidak pernah transkrip
-- [ ] Hasil Tahap disimpan dalam format Markdown per tahap
-- [ ] Prompt tahap diadaptasi dari `domain-modeling`, `to-spec`, dan `to-tickets`
-- [ ] `ambilBlueprint(sesi)` merakit Tiket menjadi satu prompt besar yang terurut, sesuai Target Eksekusi
-- [ ] Tombol salin Blueprint dan petunjuk pemakaian untuk Claude, Google AI Studio, dan Lovable
-- [ ] Pemakaian tercatat untuk setiap tahap
-- [ ] Tes dengan Port Model palsu: sesi yang ditutup melewati semua tahap sampai `selesai`, dan Blueprint memuat semua Tiket secara berurutan
+- [x] `jalankanTahap(sesi)` menjalankan tahap berikutnya sesuai status: `glossary` → `spec` → `tiket` → `selesai`
+- [x] Setiap tahap hanya membaca Pohon Keputusan dan Hasil Tahap sebelumnya, tidak pernah transkrip
+- [x] Hasil Tahap disimpan dalam format Markdown per tahap
+- [x] Prompt tahap diadaptasi dari `domain-modeling`, `to-spec`, dan `to-tickets`
+- [x] `ambilBlueprint(sesi)` merakit Tiket menjadi satu prompt besar yang terurut, sesuai Target Eksekusi
+- [x] Tombol salin Blueprint dan petunjuk pemakaian untuk Claude, Google AI Studio, dan Lovable
+- [x] Pemakaian tercatat untuk setiap tahap
+- [x] Tes dengan Port Model palsu: sesi yang ditutup melewati semua tahap sampai `selesai`, dan Blueprint memuat semua Tiket secara berurutan

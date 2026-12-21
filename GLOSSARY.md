@@ -32,6 +32,10 @@ _Avoid_: riwayat chat, transkrip
 Hasil akhir Sesi Penggalian: spec, glossary proyek, dan daftar Tiket yang siap diberikan ke AI.
 _Avoid_: dokumen, output, prompt pack
 
+**Hasil Tahap**:
+Hasil satu tahap penyusunan Blueprint (daftar istilah, rancangan aplikasi, atau langkah pembuatan) yang dibaca Pengguna sebelum tahap berikutnya berjalan.
+_Avoid_: output, draf
+
 **Tiket**:
 Satu unit kerja dalam Blueprint, lengkap dengan perintah yang siap dieksekusi oleh AI coding tool.
 _Avoid_: task, issue, prompt

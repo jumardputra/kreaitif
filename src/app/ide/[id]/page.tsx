@@ -9,6 +9,7 @@ import { turunan, type Keputusan, type PohonKeputusan } from "@/penggalian/pohon
 import { kirimJawabanAction, tutupPenggalianAction, ubahJawabanAction } from "./actions";
 import { FormPutaran } from "./form-putaran";
 import { FormUbah } from "./form-ubah";
+import { BagianTahap } from "./bagian-tahap";
 import { TombolSudahSesuai } from "./tombol-sudah-sesuai";
 
 export const metadata: Metadata = {
@@ -28,11 +29,12 @@ async function IsiSesi({ params }: { params: PageProps<"/ide/[id]">["params"] })
   const { id } = await params;
   const data = await getMesinPenggalian().ambilSesi({ userId: user.id, sesiId: id });
   if (!data) notFound();
-  const { sesi, putaran, progres, target } = data;
+  const { sesi, putaran, progres, hasil, target } = data;
 
   const terjawab = sesi.pohon.keputusan.filter((k) => k.status !== "terbuka");
   const ditutup = sesi.status !== "penggalian";
   const menunggu = !ditutup && putaran.keputusan.length === 0;
+  const selesai = sesi.status === "selesai";
   const jumlahOtomatis = terjawab.filter((k) => k.status === "otomatis").length;
 
   return (
@@ -43,20 +45,30 @@ async function IsiSesi({ params }: { params: PageProps<"/ide/[id]">["params"] })
         </Link>
         <div className="space-y-2">
           <p className="text-sm font-medium text-accent">
-            {ditutup || menunggu ? "Tanya-jawab selesai" : `Putaran ${putaran.nomor}`}
+            {selesai
+              ? "Blueprint siap"
+              : ditutup
+                ? "Menyusun rencana aplikasi"
+                : menunggu
+                  ? "Tanya-jawab selesai"
+                  : `Putaran ${putaran.nomor}`}
             {target && <span className="text-muted"> · untuk {target.nama}</span>}
           </p>
           <h1 className="text-3xl font-semibold tracking-tight">
-            {ditutup
-              ? "Ringkasan jawaban Anda"
-              : menunggu
+            {selesai
+              ? "Blueprint Anda sudah jadi"
+              : ditutup
+                ? "Rencana aplikasi Anda"
+                : menunggu
                 ? "Periksa jawaban Anda"
                 : "Beberapa pertanyaan dulu"}
           </h1>
           <p className="max-w-[60ch] text-muted">
-            {ditutup
-              ? "Jawaban ini akan dipakai untuk menyusun rencana aplikasi Anda."
-              : menunggu
+            {selesai
+              ? "Salin Blueprint di bawah, lalu tempel ke AI pembuat aplikasi. Ikuti petunjuknya langkah demi langkah."
+              : ditutup
+                ? "Kreaitif menyusun rencananya dalam tiga tahap. Baca hasil tiap tahap sebelum lanjut ke tahap berikutnya."
+                : menunggu
                 ? "Semua pertanyaan sudah terjawab. Kalau ringkasan di bawah sudah sesuai, Kreaitif akan mulai menyusun rencana aplikasinya."
                 : "Jawaban Anda menentukan isi aplikasinya. Tiap pertanyaan sudah punya jawaban yang kami sarankan; pakai saja kalau Anda ragu."}
           </p>
@@ -70,10 +82,15 @@ async function IsiSesi({ params }: { params: PageProps<"/ide/[id]">["params"] })
 
       {ditutup ? (
         <>
-          <Ringkasan keputusan={terjawab} pohon={null} sesiId={sesi.id} />
-          <p className="rounded-md bg-accent-soft px-4 py-3 text-sm leading-relaxed">
-            Menyusun rencana aplikasi dari jawaban ini sedang dibangun.
-          </p>
+          <details className="rounded-md border border-line px-4 py-3">
+            <summary className="cursor-pointer text-sm font-medium">
+              Jawaban Anda ({terjawab.length})
+            </summary>
+            <div className="mt-4">
+              <Ringkasan keputusan={terjawab} pohon={null} sesiId={sesi.id} />
+            </div>
+          </details>
+          <BagianTahap sesiId={sesi.id} status={sesi.status} hasil={hasil} />
         </>
       ) : menunggu ? (
         <>
