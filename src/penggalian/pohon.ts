@@ -214,3 +214,17 @@ function adaSiklus(daftar: { id: string; prasyarat: string[] }[]): boolean {
   };
   return daftar.some((k) => kunjungi(k.id));
 }
+
+/**
+ * Batas Putaran tercapai: semua Keputusan yang masih terbuka diisi jawaban rekomendasinya
+ * dan diberi status `otomatis`, tercatat pada Putaran terakhir.
+ */
+export function isiOtomatis(pohon: PohonKeputusan, nomorPutaran: number): PohonKeputusan {
+  return {
+    keputusan: pohon.keputusan.map((k) =>
+      k.status === "terbuka"
+        ? { ...k, status: "otomatis" as const, jawaban: k.rekomendasi, putaran: nomorPutaran }
+        : k,
+    ),
+  };
+}

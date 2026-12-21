@@ -335,7 +335,7 @@ describe("progres", () => {
     );
     const { sesiId, putaran } = await mulai(mesin);
 
-    expect((await mesin.ambilSesi({ userId: USER_ID, sesiId }))?.progres).toEqual({
+    expect((await mesin.ambilSesi({ userId: USER_ID, sesiId }))?.progres).toMatchObject({
       terjawab: 0,
       total: 4,
       sisaPutaran: 3,
@@ -343,7 +343,7 @@ describe("progres", () => {
 
     await mesin.kirimJawaban({ userId: USER_ID, sesiId, jawaban: rekomendasi(putaran) });
 
-    expect((await mesin.ambilSesi({ userId: USER_ID, sesiId }))?.progres).toEqual({
+    expect((await mesin.ambilSesi({ userId: USER_ID, sesiId }))?.progres).toMatchObject({
       terjawab: 2,
       total: 4,
       sisaPutaran: 2,
@@ -385,5 +385,52 @@ describe("tutupPenggalian", () => {
     await expect(
       mesin.kirimJawaban({ userId: USER_ID, sesiId, jawaban: rekomendasi(putaran) }),
     ).rejects.toThrow(GalatIsian);
+  });
+});
+
+describe("batas Putaran", () => {
+  it("setelah Putaran ke-6 tidak ada Putaran baru dan sisa Keputusan berstatus otomatis", async () => {
+    // AI terus menambah Keputusan, jadi tanpa batas sesi tidak akan pernah selesai.
+    const tambahan = [1, 2, 3, 4].map((i) => ({
+      keputusan: [keputusan(`r${i}`), keputusan(`s${i}`, [`r${i}`])],
+      hapus: [],
+    }));
+    const { mesin, panggilan } = modelPalsu(
+      { keputusan: [keputusan("a"), keputusan("b"), keputusan("c")] },
+      ...tambahan,
+      { keputusan: [keputusan("r5"), keputusan("s5", ["r5"]), keputusan("t5", ["s5"])], hapus: [] },
+    );
+    const { sesiId } = await mulai(mesin);
+
+    let hasil: Awaited<ReturnType<typeof mesin.kirimJawaban>> | undefined;
+    for (let nomor = 1; nomor <= 6; nomor++) {
+      const data = await mesin.ambilSesi({ userId: USER_ID, sesiId });
+      expect(data?.putaran.nomor).toBe(nomor);
+      expect(data?.progres.putaranTerakhir).toBe(nomor === 6);
+      hasil = await mesin.kirimJawaban({ userId: USER_ID, sesiId, jawaban: rekomendasi(data!.putaran) });
+    }
+
+    expect(hasil).toEqual({ selesai: true, putaran: { nomor: 6, keputusan: [] } });
+    // Satu panggilan untuk Putaran pertama dan satu setelah Putaran 1-5; Putaran 6 tanpa AI.
+    expect(panggilan).toHaveLength(6);
+
+    const data = await mesin.ambilSesi({ userId: USER_ID, sesiId });
+    expect(data?.putaran.keputusan).toEqual([]);
+    const otomatis = data!.sesi.pohon.keputusan.filter((k) => k.status === "otomatis");
+    expect(otomatis.map((k) => k.id)).toEqual(["s5", "t5"]);
+    expect(otomatis.every((k) => k.jawaban === k.rekomendasi && k.putaran === 6)).toBe(true);
+    expect(data!.sesi.pohon.keputusan.some((k) => k.status === "terbuka")).toBe(false);
+
+    // Sesi dengan Keputusan otomatis tetap bisa ditutup.
+    await mesin.tutupPenggalian({ userId: USER_ID, sesiId });
+  });
+
+  it("perkiraan sisa Putaran tidak melewati batas", async () => {
+    const rantai = Array.from({ length: 7 }, (_, i) => keputusan(`k${i}`, i === 0 ? [] : [`k${i - 1}`]));
+    const { mesin } = modelPalsu({ keputusan: [...rantai, keputusan("x")] }) // rantai 7 Putaran, batas 6;
+    const { sesiId } = await mulai(mesin);
+
+    const data = await mesin.ambilSesi({ userId: USER_ID, sesiId });
+    expect(data?.progres.sisaPutaran).toBe(6);
   });
 });

@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { wajibMasuk } from "@/lib/pengguna";
 import { getMesinPenggalian } from "@/penggalian";
+import { BATAS_PUTARAN } from "@/penggalian/batas";
 import type { Keputusan } from "@/penggalian/pohon";
 import { kirimJawabanAction, tutupPenggalianAction } from "./actions";
 import { FormPutaran } from "./form-putaran";
@@ -31,6 +32,7 @@ async function IsiSesi({ params }: { params: PageProps<"/ide/[id]">["params"] })
   const terjawab = sesi.pohon.keputusan.filter((k) => k.status !== "terbuka");
   const ditutup = sesi.status !== "penggalian";
   const menunggu = !ditutup && putaran.keputusan.length === 0;
+  const jumlahOtomatis = terjawab.filter((k) => k.status === "otomatis").length;
 
   return (
     <section className="space-y-10">
@@ -74,6 +76,16 @@ async function IsiSesi({ params }: { params: PageProps<"/ide/[id]">["params"] })
         </>
       ) : menunggu ? (
         <>
+          {jumlahOtomatis > 0 && (
+            <p
+              role="status"
+              className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm leading-relaxed text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
+            >
+              Tanya-jawab dibatasi {BATAS_PUTARAN[sesi.mode]} Putaran, jadi {jumlahOtomatis}{" "}
+              pertanyaan terakhir diisi dengan jawaban yang kami sarankan. Jawaban itu ditandai
+              &ldquo;Diisi otomatis&rdquo; di bawah. Periksa dulu sebelum menekan Sudah sesuai.
+            </p>
+          )}
           <Ringkasan keputusan={terjawab} />
           <TombolSudahSesuai action={tutupPenggalianAction.bind(null, sesi.id)} />
         </>
@@ -100,9 +112,14 @@ async function IsiSesi({ params }: { params: PageProps<"/ide/[id]">["params"] })
   );
 }
 
-type DataProgres = { terjawab: number; total: number; sisaPutaran: number };
+type DataProgres = {
+  terjawab: number;
+  total: number;
+  sisaPutaran: number;
+  putaranTerakhir: boolean;
+};
 
-function Progres({ terjawab, total, sisaPutaran }: DataProgres) {
+function Progres({ terjawab, total, sisaPutaran, putaranTerakhir }: DataProgres) {
   return (
     <div className="space-y-2">
       <div
@@ -123,8 +140,10 @@ function Progres({ terjawab, total, sisaPutaran }: DataProgres) {
           {terjawab} dari {total} pertanyaan terjawab
         </span>
         <span>
-          {sisaPutaran <= 1
-            ? "Mungkin ini Putaran terakhir"
+          {putaranTerakhir
+            ? "Ini Putaran terakhir. Pertanyaan yang tersisa akan diisi jawaban yang disarankan."
+            : sisaPutaran <= 1
+              ? "Mungkin ini Putaran terakhir"
             : `Perkiraan: ${sisaPutaran} Putaran lagi, termasuk yang ini`}
         </span>
       </p>
@@ -138,7 +157,14 @@ function Ringkasan({ keputusan }: { keputusan: Keputusan[] }) {
       {keputusan.map((k) => (
         <li key={k.id} className="space-y-1 px-4 py-3">
           <p className="text-sm text-muted">{k.pertanyaan}</p>
-          <p className="font-medium">{k.jawaban}</p>
+          <p className="font-medium">
+            {k.jawaban}
+            {k.status === "otomatis" && (
+              <span className="ml-2 rounded-sm bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-900 dark:text-amber-100">
+                Diisi otomatis
+              </span>
+            )}
+          </p>
         </li>
       ))}
     </ol>

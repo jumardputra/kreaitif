@@ -4,9 +4,9 @@
 
 **Blocked by:** 05 (Menjawab Putaran sampai Penggalian ditutup)
 
-**Status:** ready-for-agent
+**Status:** done. Mengubah jawaban otomatis sebelum "Sudah sesuai" memakai fitur tiket 07.
 
-- [ ] Batas Putaran per Mode bisa dikonfigurasi (Awam = 6)
-- [ ] Ketika batas tercapai, semua Keputusan terbuka menjadi `otomatis` dengan jawaban rekomendasi, tanpa panggilan AI tambahan
-- [ ] Ringkasan Keputusan menandai Keputusan `otomatis` dengan jelas
-- [ ] Tes: setelah Putaran ke-6, tidak ada Putaran baru dan semua sisa Keputusan berstatus `otomatis`
+- [x] Batas Putaran per Mode bisa dikonfigurasi (Awam = 6)
+- [x] Ketika batas tercapai, semua Keputusan terbuka menjadi `otomatis` dengan jawaban rekomendasi, tanpa panggilan AI tambahan
+- [x] Ringkasan Keputusan menandai Keputusan `otomatis` dengan jelas
+- [x] Tes: setelah Putaran ke-6, tidak ada Putaran baru dan semua sisa Keputusan berstatus `otomatis`

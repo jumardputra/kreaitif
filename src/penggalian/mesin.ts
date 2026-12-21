@@ -6,6 +6,7 @@ import type { Db } from "@/db";
 import { pemakaian, sesiPenggalian } from "@/db/schema";
 import {
   catatJawaban,
+  isiOtomatis,
   perkiraanSisaPutaran,
   periksaUsulan,
   putaranBerikutnya,
@@ -18,7 +19,7 @@ import {
 } from "./pohon";
 import { GalatModel, type CatatanPemakaian, type PortModel } from "./port-model";
 import { promptPutaranLanjutan, promptPutaranPertama, promptSistemPenggalianAwam } from "./prompt";
-import { PANJANG_IDE, PANJANG_JAWABAN_MAKS } from "./batas";
+import { BATAS_PUTARAN, PANJANG_IDE, PANJANG_JAWABAN_MAKS } from "./batas";
 import { cariTarget, DAFTAR_TARGET } from "./target";
 
 export { PANJANG_IDE };
@@ -42,6 +43,32 @@ export function buatMesinPenggalian({ db, model }: { db: Db; model: PortModel })
     await db
       .insert(pemakaian)
       .values(daftar.map((p) => ({ ...p, id: crypto.randomUUID(), userId, sesiId })));
+  }
+
+  /**
+   * Menyimpan Pohon Keputusan setelah Putaran `nomorLama` dijawab. Syarat nomor Putaran
+   * mencegah jawaban ganda dari dua tab menimpa satu sama lain.
+   */
+  async function simpanPohon(
+    sesiId: string,
+    nomorLama: number,
+    pohon: PohonKeputusan,
+    nomorBaru: number,
+  ) {
+    const diperbarui = await db
+      .update(sesiPenggalian)
+      .set({ pohon, putaranTerakhir: nomorBaru, updatedAt: new Date() })
+      .where(
+        and(
+          eq(sesiPenggalian.id, sesiId),
+          eq(sesiPenggalian.status, "penggalian"),
+          eq(sesiPenggalian.putaranTerakhir, nomorLama),
+        ),
+      )
+      .returning({ id: sesiPenggalian.id });
+    if (diperbarui.length === 0) {
+      throw new GalatIsian("Putaran ini sudah dijawab di jendela lain. Muat ulang halaman.");
+    }
   }
 
   async function muatSesi(userId: string, sesiId: string) {
@@ -127,6 +154,9 @@ export function buatMesinPenggalian({ db, model }: { db: Db; model: PortModel })
      * Mencatat jawaban untuk seluruh Putaran yang sedang berjalan, meminta AI menyesuaikan
      * Pohon Keputusan, lalu mengembalikan Putaran berikutnya. `selesai` berarti tidak ada
      * Keputusan terbuka lagi dan Penggalian bisa ditutup.
+     *
+     * Kalau Putaran yang dijawab adalah Putaran terakhir menurut batas Mode, AI tidak dipanggil:
+     * sisa Keputusan terbuka langsung diisi rekomendasinya (status `otomatis`).
      */
     async kirimJawaban({
       userId,
@@ -163,6 +193,12 @@ export function buatMesinPenggalian({ db, model }: { db: Db; model: PortModel })
 
       const nomor = sesi.putaranTerakhir;
       const terjawab = catatJawaban(sesi.pohon, peta, nomor);
+      if (nomor >= BATAS_PUTARAN[sesi.mode]) {
+        const pohon = isiOtomatis(terjawab, nomor);
+        await simpanPohon(sesiId, nomor, pohon, nomor);
+        return { selesai: true, putaran: { nomor, keputusan: [] } };
+      }
+
       let hasil;
       try {
         hasil = await model.hasilkan({
@@ -184,22 +220,9 @@ export function buatMesinPenggalian({ db, model }: { db: Db; model: PortModel })
       const { pohon } = terapkanPerubahan(terjawab, hasil.hasil);
       const berikutnya = putaranBerikutnya(pohon);
       const nomorBaru = berikutnya.length > 0 ? nomor + 1 : nomor;
-      // Syarat nomor Putaran mencegah jawaban ganda dari dua tab menimpa satu sama lain.
-      const diperbarui = await db
-        .update(sesiPenggalian)
-        .set({ pohon, putaranTerakhir: nomorBaru, updatedAt: new Date() })
-        .where(
-          and(
-            eq(sesiPenggalian.id, sesiId),
-            eq(sesiPenggalian.status, "penggalian"),
-            eq(sesiPenggalian.putaranTerakhir, nomor),
-          ),
-        )
-        .returning({ id: sesiPenggalian.id });
+      // Pemakaian dicatat dulu: panggilan AI tetap dibayar walau penyimpanan ditolak.
       await simpanPemakaian(userId, sesiId, hasil.pemakaian);
-      if (diperbarui.length === 0) {
-        throw new GalatIsian("Putaran ini sudah dijawab di jendela lain. Muat ulang halaman.");
-      }
+      await simpanPohon(sesiId, nomor, pohon, nomorBaru);
 
       return {
         selesai: berikutnya.length === 0,
@@ -242,10 +265,13 @@ export function buatMesinPenggalian({ db, model }: { db: Db; model: PortModel })
       const sesi = await muatSesi(userId, sesiId);
       if (!sesi) return null;
       const putaran: Putaran = { nomor: sesi.putaranTerakhir, keputusan: putaranBerikutnya(sesi.pohon) };
+      // Putaran yang masih boleh berjalan, termasuk yang sekarang.
+      const sisaBatas = Math.max(1, BATAS_PUTARAN[sesi.mode] - sesi.putaranTerakhir + 1);
       const progres = {
         terjawab: sesi.pohon.keputusan.filter((k) => k.status !== "terbuka").length,
         total: sesi.pohon.keputusan.length,
-        sisaPutaran: perkiraanSisaPutaran(sesi.pohon),
+        sisaPutaran: Math.min(perkiraanSisaPutaran(sesi.pohon), sisaBatas),
+        putaranTerakhir: sisaBatas === 1,
       };
       return { sesi, putaran, progres, target: cariTarget(sesi.targetEksekusi) };
     },
