@@ -562,3 +562,51 @@ describe("ubahJawaban", () => {
     expect(data?.putaran.keputusan[0]).toMatchObject({ status: "terbuka", jawaban: null });
   });
 });
+
+describe("daftar dan hapus sesi", () => {
+  const ORANG_LAIN = "guru-2";
+  const tigaKeputusan = { keputusan: [keputusan("a"), keputusan("b"), keputusan("c")] };
+
+  beforeEach(async () => {
+    await db.insert(user).values({ id: ORANG_LAIN, name: "Pak Guru", email: "pak@sekolah.test" });
+  });
+
+  it("daftar hanya berisi sesi milik Pengguna, yang terakhir diubah lebih dulu", async () => {
+    // Tiga sesi baru, lalu satu jawaban: model tiruan menjawab sesuai urutan panggilan.
+    const { mesin } = modelPalsu(tigaKeputusan, tigaKeputusan, tigaKeputusan, tanpaPerubahan);
+    const lama = await mulai(mesin);
+    const baru = await mulai(mesin);
+    await mesin.mulaiSesi({ userId: ORANG_LAIN, ide: IDE, mode: "awam", targetEksekusi: "lovable" });
+    // Menjawab sesi lama membuatnya menjadi yang terakhir diubah.
+    await mesin.kirimJawaban({ userId: USER_ID, sesiId: lama.sesiId, jawaban: rekomendasi(lama.putaran) });
+
+    const daftar = await mesin.daftarSesi({ userId: USER_ID });
+    expect(daftar.map((s) => s.id)).toEqual([lama.sesiId, baru.sesiId]);
+    expect(daftar[0]).toMatchObject({ status: "penggalian", putaranTerakhir: 1, ide: IDE });
+  });
+
+  it("menghapus sesi menghapus Pohon Keputusan, tetapi Pemakaian tetap ada tanpa tautan ke sesi", async () => {
+    const { mesin } = modelPalsu(tigaKeputusan, tanpaPerubahan);
+    const { sesiId, putaran } = await mulai(mesin);
+    await mesin.kirimJawaban({ userId: USER_ID, sesiId, jawaban: rekomendasi(putaran) });
+
+    await mesin.hapusSesi({ userId: USER_ID, sesiId });
+
+    expect(await db.select().from(sesiPenggalian)).toHaveLength(0);
+    expect(await mesin.ambilSesi({ userId: USER_ID, sesiId })).toBeNull();
+    const catatan = await db.select().from(pemakaian);
+    expect(catatan).toHaveLength(2);
+    expect(catatan.every((p) => p.sesiId === null && p.userId === USER_ID)).toBe(true);
+    await expect(mesin.hapusSesi({ userId: USER_ID, sesiId })).rejects.toThrow(GalatIsian);
+  });
+
+  it("Pengguna lain tidak bisa membuka atau menghapus sesi orang lain", async () => {
+    const { mesin } = modelPalsu(tigaKeputusan);
+    const { sesiId } = await mulai(mesin);
+
+    expect(await mesin.ambilSesi({ userId: ORANG_LAIN, sesiId })).toBeNull();
+    expect(await mesin.daftarSesi({ userId: ORANG_LAIN })).toEqual([]);
+    await expect(mesin.hapusSesi({ userId: ORANG_LAIN, sesiId })).rejects.toThrow(GalatIsian);
+    expect(await mesin.ambilSesi({ userId: USER_ID, sesiId })).not.toBeNull();
+  });
+});

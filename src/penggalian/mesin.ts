@@ -281,6 +281,18 @@ export function buatMesinPenggalian({ db, model }: { db: Db; model: PortModel })
       }
     },
 
+    /**
+     * Menghapus permanen Sesi Penggalian milik Pengguna beserta Pohon Keputusannya (dan nanti
+     * Hasil Tahap serta Blueprint). Catatan Pemakaian tetap ada, tanpa tautan ke sesi.
+     */
+    async hapusSesi({ userId, sesiId }: { userId: string; sesiId: string }) {
+      const dihapus = await db
+        .delete(sesiPenggalian)
+        .where(and(eq(sesiPenggalian.id, sesiId), eq(sesiPenggalian.userId, userId)))
+        .returning({ id: sesiPenggalian.id });
+      if (dihapus.length === 0) throw new GalatIsian("Ide ini tidak ditemukan atau sudah dihapus.");
+    },
+
     /** Sesi Penggalian milik Pengguna, yang terbaru dulu. */
     async daftarSesi({ userId }: { userId: string }) {
       return db
@@ -288,6 +300,7 @@ export function buatMesinPenggalian({ db, model }: { db: Db; model: PortModel })
           id: sesiPenggalian.id,
           ide: sesiPenggalian.ide,
           status: sesiPenggalian.status,
+          putaranTerakhir: sesiPenggalian.putaranTerakhir,
           updatedAt: sesiPenggalian.updatedAt,
         })
         .from(sesiPenggalian)

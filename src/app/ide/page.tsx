@@ -3,6 +3,8 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { wajibMasuk } from "@/lib/pengguna";
 import { getMesinPenggalian } from "@/penggalian";
+import { hapusSesiAction } from "./actions";
+import { TombolHapus } from "./tombol-hapus";
 import { TombolKeluar } from "./tombol-keluar";
 
 export const metadata: Metadata = {
@@ -47,20 +49,28 @@ async function IsiIdeSaya() {
       ) : (
         <ul className="divide-y divide-line rounded-md border border-line">
           {daftar.map((s) => (
-            <li key={s.id}>
+            <li key={s.id} className="flex items-center gap-2 pr-2">
               <Link
                 href={`/ide/${s.id}`}
-                className="block space-y-1 px-4 py-3 hover:bg-accent-soft focus-visible:bg-accent-soft"
+                className="block min-w-0 flex-1 space-y-1 px-4 py-3 hover:bg-accent-soft focus-visible:bg-accent-soft"
               >
                 <span className="line-clamp-2 block font-medium">{s.ide}</span>
                 <span className="block text-sm text-muted">
-                  Diubah {s.updatedAt.toLocaleDateString("id-ID", { dateStyle: "long" })}
+                  <span className="font-medium text-accent">{labelStatus(s)}</span> · Diubah{" "}
+                  {s.updatedAt.toLocaleDateString("id-ID", { dateStyle: "long" })}
                 </span>
               </Link>
+              <TombolHapus ide={s.ide} action={hapusSesiAction.bind(null, s.id)} />
             </li>
           ))}
         </ul>
       )}
     </section>
   );
+}
+
+function labelStatus({ status, putaranTerakhir }: { status: string; putaranTerakhir: number }) {
+  if (status === "penggalian") return `Tanya-jawab, Putaran ${putaranTerakhir}`;
+  if (status === "selesai") return "Blueprint siap";
+  return "Menyusun rencana aplikasi";
 }

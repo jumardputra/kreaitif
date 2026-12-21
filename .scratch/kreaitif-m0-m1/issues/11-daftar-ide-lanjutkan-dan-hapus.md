@@ -4,11 +4,11 @@
 
 **Blocked by:** 04 (Ide menjadi Putaran pertama)
 
-**Status:** ready-for-agent
+**Status:** done. Tabel Hasil Tahap dan Blueprint dibuat di tiket 08; keduanya wajib memakai `onDelete: "cascade"` ke Sesi Penggalian, dan tautan "Buka Blueprint" di daftar Ide ditambahkan di sana.
 
-- [ ] Daftar Ide menampilkan potongan Ide, status sesi, dan tanggal terakhir diubah, mulai dari yang terbaru
-- [ ] Membuka sesi yang belum selesai menampilkan Putaran atau tahap terakhirnya
-- [ ] Pengguna hanya bisa melihat dan menghapus sesi miliknya sendiri
-- [ ] Hapus permanen meminta konfirmasi, lalu menghapus Sesi Penggalian, Pohon Keputusan, Hasil Tahap, dan Blueprint
-- [ ] Catatan Pemakaian tetap ada setelah sesi dihapus, tanpa isi Ide
-- [ ] Tes: menghapus sesi menghapus semua data turunannya, tetapi Pemakaian tetap ada; Pengguna lain tidak bisa membuka atau menghapus sesi tersebut
+- [x] Daftar Ide menampilkan potongan Ide, status sesi, dan tanggal terakhir diubah, mulai dari yang terbaru
+- [x] Membuka sesi yang belum selesai menampilkan Putaran atau tahap terakhirnya
+- [x] Pengguna hanya bisa melihat dan menghapus sesi miliknya sendiri
+- [x] Hapus permanen meminta konfirmasi, lalu menghapus Sesi Penggalian, Pohon Keputusan, Hasil Tahap, dan Blueprint
+- [x] Catatan Pemakaian tetap ada setelah sesi dihapus, tanpa isi Ide
+- [x] Tes: menghapus sesi menghapus semua data turunannya, tetapi Pemakaian tetap ada; Pengguna lain tidak bisa membuka atau menghapus sesi tersebut
