@@ -4,6 +4,10 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { wajibMasuk } from "@/lib/pengguna";
 import { getMesinPenggalian } from "@/penggalian";
+import type { Keputusan } from "@/penggalian/pohon";
+import { kirimJawabanAction, tutupPenggalianAction } from "./actions";
+import { FormPutaran } from "./form-putaran";
+import { TombolSudahSesuai } from "./tombol-sudah-sesuai";
 
 export const metadata: Metadata = {
   title: "Sesi Penggalian",
@@ -22,7 +26,11 @@ async function IsiSesi({ params }: { params: PageProps<"/ide/[id]">["params"] })
   const { id } = await params;
   const data = await getMesinPenggalian().ambilSesi({ userId: user.id, sesiId: id });
   if (!data) notFound();
-  const { sesi, putaran, target } = data;
+  const { sesi, putaran, progres, target } = data;
+
+  const terjawab = sesi.pohon.keputusan.filter((k) => k.status !== "terbuka");
+  const ditutup = sesi.status !== "penggalian";
+  const menunggu = !ditutup && putaran.keputusan.length === 0;
 
   return (
     <section className="space-y-10">
@@ -32,73 +40,107 @@ async function IsiSesi({ params }: { params: PageProps<"/ide/[id]">["params"] })
         </Link>
         <div className="space-y-2">
           <p className="text-sm font-medium text-accent">
-            Putaran {putaran.nomor}
+            {ditutup || menunggu ? "Tanya-jawab selesai" : `Putaran ${putaran.nomor}`}
             {target && <span className="text-muted"> · untuk {target.nama}</span>}
           </p>
-          <h1 className="text-3xl font-semibold tracking-tight">Beberapa pertanyaan dulu</h1>
+          <h1 className="text-3xl font-semibold tracking-tight">
+            {ditutup
+              ? "Ringkasan jawaban Anda"
+              : menunggu
+                ? "Periksa jawaban Anda"
+                : "Beberapa pertanyaan dulu"}
+          </h1>
           <p className="max-w-[60ch] text-muted">
-            Jawaban Anda menentukan isi aplikasinya. Tiap pertanyaan sudah punya jawaban yang kami
-            sarankan; pakai saja kalau Anda ragu.
+            {ditutup
+              ? "Jawaban ini akan dipakai untuk menyusun rencana aplikasi Anda."
+              : menunggu
+                ? "Semua pertanyaan sudah terjawab. Kalau ringkasan di bawah sudah sesuai, Kreaitif akan mulai menyusun rencana aplikasinya."
+                : "Jawaban Anda menentukan isi aplikasinya. Tiap pertanyaan sudah punya jawaban yang kami sarankan; pakai saja kalau Anda ragu."}
           </p>
         </div>
+        {!ditutup && !menunggu && <Progres {...progres} />}
         <details className="rounded-md border border-line px-4 py-3">
           <summary className="cursor-pointer text-sm font-medium">Ide Anda</summary>
           <p className="mt-2 whitespace-pre-line leading-relaxed text-foreground/80">{sesi.ide}</p>
         </details>
       </header>
 
-      <ol className="space-y-8">
-        {putaran.keputusan.map((k, i) => (
-          <li key={k.id}>
-            <fieldset className="space-y-4 rounded-md border border-line p-5">
-              <legend className="sr-only">{k.pertanyaan}</legend>
-              <div className="space-y-2">
-                <p className="text-sm font-medium text-muted">
-                  Pertanyaan {i + 1} · {k.judul}
-                </p>
-                <p className="text-lg font-medium leading-snug" aria-hidden>
-                  {k.pertanyaan}
-                </p>
-                <p className="text-sm leading-relaxed text-muted">{k.alasan}</p>
+      {ditutup ? (
+        <>
+          <Ringkasan keputusan={terjawab} />
+          <p className="rounded-md bg-accent-soft px-4 py-3 text-sm leading-relaxed">
+            Menyusun rencana aplikasi dari jawaban ini sedang dibangun.
+          </p>
+        </>
+      ) : menunggu ? (
+        <>
+          <Ringkasan keputusan={terjawab} />
+          <TombolSudahSesuai action={tutupPenggalianAction.bind(null, sesi.id)} />
+        </>
+      ) : (
+        <>
+          {terjawab.length > 0 && (
+            <details className="rounded-md border border-line px-4 py-3">
+              <summary className="cursor-pointer text-sm font-medium">
+                Jawaban Anda sebelumnya ({terjawab.length})
+              </summary>
+              <div className="mt-4">
+                <Ringkasan keputusan={terjawab} />
               </div>
-              <div className="space-y-2">
-                {k.opsi.map((o) => {
-                  const disarankan = o.label === k.rekomendasi;
-                  return (
-                    <label
-                      key={o.label}
-                      className="flex cursor-pointer gap-3 rounded-md border border-line p-3 has-checked:border-accent has-checked:bg-accent-soft"
-                    >
-                      <input
-                        type="radio"
-                        name={k.id}
-                        value={o.label}
-                        defaultChecked={disarankan}
-                        className="mt-1 size-4 shrink-0"
-                      />
-                      <span className="space-y-0.5">
-                        <span className="block font-medium">
-                          {o.label}
-                          {disarankan && (
-                            <span className="ml-2 rounded-sm bg-accent-soft px-1.5 py-0.5 text-xs font-medium text-accent">
-                              Disarankan
-                            </span>
-                          )}
-                        </span>
-                        <span className="block text-sm leading-snug text-muted">{o.penjelasan}</span>
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
-            </fieldset>
-          </li>
-        ))}
-      </ol>
-
-      <p className="rounded-md bg-accent-soft px-4 py-3 text-sm leading-relaxed">
-        Menyimpan jawaban dan melanjutkan ke Putaran berikutnya sedang dibangun.
-      </p>
+            </details>
+          )}
+          <FormPutaran
+            key={putaran.nomor}
+            keputusan={putaran.keputusan}
+            action={kirimJawabanAction.bind(null, sesi.id)}
+          />
+        </>
+      )}
     </section>
+  );
+}
+
+type DataProgres = { terjawab: number; total: number; sisaPutaran: number };
+
+function Progres({ terjawab, total, sisaPutaran }: DataProgres) {
+  return (
+    <div className="space-y-2">
+      <div
+        role="progressbar"
+        aria-label="Pertanyaan terjawab"
+        aria-valuemin={0}
+        aria-valuemax={total}
+        aria-valuenow={terjawab}
+        className="h-1.5 overflow-hidden rounded-full bg-line"
+      >
+        <div
+          className="h-full rounded-full bg-accent"
+          style={{ width: `${total === 0 ? 0 : (terjawab / total) * 100}%` }}
+        />
+      </div>
+      <p className="flex flex-wrap justify-between gap-x-4 text-sm text-muted">
+        <span className="tabular-nums">
+          {terjawab} dari {total} pertanyaan terjawab
+        </span>
+        <span>
+          {sisaPutaran <= 1
+            ? "Mungkin ini Putaran terakhir"
+            : `Perkiraan: ${sisaPutaran} Putaran lagi, termasuk yang ini`}
+        </span>
+      </p>
+    </div>
+  );
+}
+
+function Ringkasan({ keputusan }: { keputusan: Keputusan[] }) {
+  return (
+    <ol className="divide-y divide-line rounded-md border border-line">
+      {keputusan.map((k) => (
+        <li key={k.id} className="space-y-1 px-4 py-3">
+          <p className="text-sm text-muted">{k.pertanyaan}</p>
+          <p className="font-medium">{k.jawaban}</p>
+        </li>
+      ))}
+    </ol>
   );
 }

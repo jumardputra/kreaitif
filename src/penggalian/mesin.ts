@@ -5,19 +5,25 @@ import { z } from "zod";
 import type { Db } from "@/db";
 import { pemakaian, sesiPenggalian } from "@/db/schema";
 import {
+  catatJawaban,
+  perkiraanSisaPutaran,
   periksaUsulan,
   putaranBerikutnya,
   skemaKeputusanBaru,
+  skemaPerubahan,
   tambahKeputusan,
+  terapkanPerubahan,
   type Keputusan,
   type PohonKeputusan,
 } from "./pohon";
 import { GalatModel, type CatatanPemakaian, type PortModel } from "./port-model";
-import { promptPutaranPertama, promptSistemPenggalianAwam } from "./prompt";
-import { PANJANG_IDE } from "./batas";
-import { cariTarget } from "./target";
+import { promptPutaranLanjutan, promptPutaranPertama, promptSistemPenggalianAwam } from "./prompt";
+import { PANJANG_IDE, PANJANG_JAWABAN_MAKS } from "./batas";
+import { cariTarget, DAFTAR_TARGET } from "./target";
 
 export { PANJANG_IDE };
+
+export type Jawaban = { keputusanId: string; jawaban: string };
 
 /** Isian Pengguna tidak bisa diproses; pesannya aman ditampilkan. */
 export class GalatIsian extends Error {
@@ -36,6 +42,23 @@ export function buatMesinPenggalian({ db, model }: { db: Db; model: PortModel })
     await db
       .insert(pemakaian)
       .values(daftar.map((p) => ({ ...p, id: crypto.randomUUID(), userId, sesiId })));
+  }
+
+  async function muatSesi(userId: string, sesiId: string) {
+    const [sesi] = await db
+      .select()
+      .from(sesiPenggalian)
+      .where(and(eq(sesiPenggalian.id, sesiId), eq(sesiPenggalian.userId, userId)));
+    return sesi ?? null;
+  }
+
+  async function muatSesiPenggalian(userId: string, sesiId: string) {
+    const sesi = await muatSesi(userId, sesiId);
+    if (!sesi) throw new GalatIsian("Sesi ini tidak ditemukan.");
+    if (sesi.status !== "penggalian") {
+      throw new GalatIsian("Tanya-jawab untuk Ide ini sudah ditutup.");
+    }
+    return sesi;
   }
 
   return {
@@ -100,6 +123,106 @@ export function buatMesinPenggalian({ db, model }: { db: Db; model: PortModel })
       return { sesiId, putaran: { nomor: 1, keputusan: putaranBerikutnya(pohon) } };
     },
 
+    /**
+     * Mencatat jawaban untuk seluruh Putaran yang sedang berjalan, meminta AI menyesuaikan
+     * Pohon Keputusan, lalu mengembalikan Putaran berikutnya. `selesai` berarti tidak ada
+     * Keputusan terbuka lagi dan Penggalian bisa ditutup.
+     */
+    async kirimJawaban({
+      userId,
+      sesiId,
+      jawaban,
+    }: {
+      userId: string;
+      sesiId: string;
+      jawaban: Jawaban[];
+    }): Promise<{ selesai: boolean; putaran: Putaran }> {
+      const sesi = await muatSesiPenggalian(userId, sesiId);
+      const putaran = putaranBerikutnya(sesi.pohon);
+      if (putaran.length === 0) throw new GalatIsian("Semua pertanyaan sudah dijawab.");
+
+      const peta = new Map<string, string>();
+      for (const j of jawaban) {
+        const nomor = putaran.findIndex((k) => k.id === j.keputusanId) + 1;
+        if (nomor === 0) {
+          throw new GalatIsian(
+            "Pertanyaan di halaman ini sudah berubah. Muat ulang halaman lalu coba lagi.",
+          );
+        }
+        const isi = j.jawaban.trim();
+        if (!isi) throw new GalatIsian(`Jawaban pertanyaan ${nomor} masih kosong.`);
+        if (isi.length > PANJANG_JAWABAN_MAKS) {
+          throw new GalatIsian(
+            `Jawaban pertanyaan ${nomor} terlalu panjang (maksimal ${PANJANG_JAWABAN_MAKS} karakter).`,
+          );
+        }
+        peta.set(j.keputusanId, isi);
+      }
+      const belum = putaran.findIndex((k) => !peta.has(k.id));
+      if (belum >= 0) throw new GalatIsian(`Pertanyaan ${belum + 1} belum dijawab.`);
+
+      const nomor = sesi.putaranTerakhir;
+      const terjawab = catatJawaban(sesi.pohon, peta, nomor);
+      let hasil;
+      try {
+        hasil = await model.hasilkan({
+          tahap: "penggalian",
+          skema: skemaPerubahan,
+          sistem: promptSistemPenggalianAwam(),
+          prompt: promptPutaranLanjutan({
+            ide: sesi.ide,
+            target: cariTarget(sesi.targetEksekusi) ?? DAFTAR_TARGET[0],
+            pohon: terjawab,
+          }),
+          periksa: (perubahan) => terapkanPerubahan(terjawab, perubahan).masalah,
+        });
+      } catch (e) {
+        if (e instanceof GalatModel) await simpanPemakaian(userId, sesiId, e.pemakaian);
+        throw e;
+      }
+
+      const { pohon } = terapkanPerubahan(terjawab, hasil.hasil);
+      const berikutnya = putaranBerikutnya(pohon);
+      const nomorBaru = berikutnya.length > 0 ? nomor + 1 : nomor;
+      // Syarat nomor Putaran mencegah jawaban ganda dari dua tab menimpa satu sama lain.
+      const diperbarui = await db
+        .update(sesiPenggalian)
+        .set({ pohon, putaranTerakhir: nomorBaru, updatedAt: new Date() })
+        .where(
+          and(
+            eq(sesiPenggalian.id, sesiId),
+            eq(sesiPenggalian.status, "penggalian"),
+            eq(sesiPenggalian.putaranTerakhir, nomor),
+          ),
+        )
+        .returning({ id: sesiPenggalian.id });
+      await simpanPemakaian(userId, sesiId, hasil.pemakaian);
+      if (diperbarui.length === 0) {
+        throw new GalatIsian("Putaran ini sudah dijawab di jendela lain. Muat ulang halaman.");
+      }
+
+      return {
+        selesai: berikutnya.length === 0,
+        putaran: { nomor: nomorBaru, keputusan: berikutnya },
+      };
+    },
+
+    /** "Sudah sesuai": menutup Penggalian dan memindahkan sesi ke tahap Glossary. */
+    async tutupPenggalian({ userId, sesiId }: { userId: string; sesiId: string }) {
+      const sesi = await muatSesiPenggalian(userId, sesiId);
+      if (sesi.pohon.keputusan.some((k) => k.status === "terbuka")) {
+        throw new GalatIsian("Masih ada pertanyaan yang belum dijawab.");
+      }
+      const diperbarui = await db
+        .update(sesiPenggalian)
+        .set({ status: "glossary", updatedAt: new Date() })
+        .where(and(eq(sesiPenggalian.id, sesiId), eq(sesiPenggalian.status, "penggalian")))
+        .returning({ id: sesiPenggalian.id });
+      if (diperbarui.length === 0) {
+        throw new GalatIsian("Tanya-jawab untuk Ide ini sudah ditutup.");
+      }
+    },
+
     /** Sesi Penggalian milik Pengguna, yang terbaru dulu. */
     async daftarSesi({ userId }: { userId: string }) {
       return db
@@ -116,13 +239,15 @@ export function buatMesinPenggalian({ db, model }: { db: Db; model: PortModel })
 
     /** Sesi milik Pengguna beserta Putaran yang sedang berjalan; null kalau tidak ada atau milik orang lain. */
     async ambilSesi({ userId, sesiId }: { userId: string; sesiId: string }) {
-      const [sesi] = await db
-        .select()
-        .from(sesiPenggalian)
-        .where(and(eq(sesiPenggalian.id, sesiId), eq(sesiPenggalian.userId, userId)));
+      const sesi = await muatSesi(userId, sesiId);
       if (!sesi) return null;
       const putaran: Putaran = { nomor: sesi.putaranTerakhir, keputusan: putaranBerikutnya(sesi.pohon) };
-      return { sesi, putaran, target: cariTarget(sesi.targetEksekusi) };
+      const progres = {
+        terjawab: sesi.pohon.keputusan.filter((k) => k.status !== "terbuka").length,
+        total: sesi.pohon.keputusan.length,
+        sisaPutaran: perkiraanSisaPutaran(sesi.pohon),
+      };
+      return { sesi, putaran, progres, target: cariTarget(sesi.targetEksekusi) };
     },
   };
 }

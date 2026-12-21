@@ -1,0 +1,65 @@
+"use server";
+
+import { redirect } from "next/navigation";
+import { wajibMasuk } from "@/lib/pengguna";
+import { getMesinPenggalian } from "@/penggalian";
+import { GalatIsian, type Jawaban } from "@/penggalian/mesin";
+import { PILIHAN_LAIN } from "./isian";
+
+/** Galat beserta isian form, supaya pilihan Pengguna tidak hilang. */
+export type HasilJawab = { galat: string; isian: Record<string, string> } | null;
+export type HasilTutup = { galat: string } | null;
+
+export async function kirimJawabanAction(
+  sesiId: string,
+  _: HasilJawab,
+  form: FormData,
+): Promise<HasilJawab> {
+  const user = await wajibMasuk();
+  const mesin = getMesinPenggalian();
+  const isian: Record<string, string> = {};
+  for (const [nama, nilai] of form) {
+    if (typeof nilai === "string" && /^(pilihan|lain):/.test(nama)) isian[nama] = nilai;
+  }
+
+  try {
+    let jawaban: Jawaban[];
+    if (form.get("aksi") === "rekomendasi") {
+      const data = await mesin.ambilSesi({ userId: user.id, sesiId });
+      if (!data) throw new GalatIsian("Sesi ini tidak ditemukan.");
+      jawaban = data.putaran.keputusan.map((k) => ({ keputusanId: k.id, jawaban: k.rekomendasi }));
+    } else {
+      jawaban = Object.entries(isian)
+        .filter(([nama]) => nama.startsWith("pilihan:"))
+        .map(([nama, pilihan]) => {
+          const id = nama.slice("pilihan:".length);
+          return {
+            keputusanId: id,
+            jawaban: pilihan === PILIHAN_LAIN ? (isian[`lain:${id}`] ?? "") : pilihan,
+          };
+        });
+    }
+    await mesin.kirimJawaban({ userId: user.id, sesiId, jawaban });
+  } catch (e) {
+    if (e instanceof GalatIsian) return { galat: e.message, isian };
+    console.error("[Kreaitif] Gagal mengirim jawaban:", e);
+    return {
+      galat:
+        "Kreaitif belum bisa menyusun pertanyaan berikutnya. Jawaban Anda masih ada di sini; coba kirim lagi sebentar lagi.",
+      isian,
+    };
+  }
+  redirect(`/ide/${sesiId}`);
+}
+
+export async function tutupPenggalianAction(sesiId: string): Promise<HasilTutup> {
+  const user = await wajibMasuk();
+  try {
+    await getMesinPenggalian().tutupPenggalian({ userId: user.id, sesiId });
+  } catch (e) {
+    if (e instanceof GalatIsian) return { galat: e.message };
+    console.error("[Kreaitif] Gagal menutup Penggalian:", e);
+    return { galat: "Gagal menyimpan. Coba lagi sebentar lagi." };
+  }
+  redirect(`/ide/${sesiId}`);
+}

@@ -91,6 +91,106 @@ export function tambahKeputusan(pohon: PohonKeputusan, usulan: KeputusanBaru[]):
   };
 }
 
+/** Perubahan yang diusulkan AI setelah sebuah Putaran dijawab. */
+export const skemaPerubahan = z.object({
+  keputusan: z
+    .array(skemaKeputusanBaru)
+    .max(6)
+    .describe("Keputusan baru, atau Keputusan terbuka yang direvisi (id sama dengan yang lama)"),
+  hapus: z.array(z.string()).describe("id Keputusan terbuka yang sudah tidak relevan"),
+});
+
+export type PerubahanPohon = z.infer<typeof skemaPerubahan>;
+
+/** Mencatat jawaban Pengguna untuk satu Putaran. `jawaban` memetakan id Keputusan ke jawabannya. */
+export function catatJawaban(
+  pohon: PohonKeputusan,
+  jawaban: Map<string, string>,
+  nomorPutaran: number,
+): PohonKeputusan {
+  return {
+    keputusan: pohon.keputusan.map((k) =>
+      jawaban.has(k.id)
+        ? { ...k, status: "terjawab" as const, jawaban: jawaban.get(k.id)!, putaran: nomorPutaran }
+        : k,
+    ),
+  };
+}
+
+/**
+ * Menerapkan perubahan dari AI: menambah Keputusan baru, merevisi atau menghapus Keputusan
+ * yang masih terbuka. Keputusan yang sudah dijawab tidak boleh disentuh; kalau ada masalah,
+ * pohon dikembalikan apa adanya beserta daftar masalahnya.
+ */
+export function terapkanPerubahan(
+  pohon: PohonKeputusan,
+  { keputusan: usulan, hapus }: PerubahanPohon,
+): { pohon: PohonKeputusan; masalah: string[] } {
+  const lama = new Map(pohon.keputusan.map((k) => [k.id, k]));
+  const masalah: string[] = [];
+
+  for (const id of new Set([...usulan.map((k) => k.id), ...hapus])) {
+    const k = lama.get(id);
+    if (k && k.status !== "terbuka") {
+      masalah.push(`Keputusan "${id}" sudah terjawab dan tidak boleh diubah atau dihapus`);
+    }
+  }
+  for (const id of hapus) {
+    if (!lama.has(id)) masalah.push(`Keputusan "${id}" yang mau dihapus tidak ada`);
+  }
+  if (masalah.length > 0) return { pohon, masalah };
+
+  const idHapus = new Set(hapus);
+  const revisi = new Map(usulan.filter((k) => lama.has(k.id)).map((k) => [k.id, k]));
+  const tetap = pohon.keputusan.filter((k) => !idHapus.has(k.id) && !revisi.has(k.id));
+
+  for (const k of [...tetap, ...usulan]) {
+    for (const p of k.prasyarat) {
+      if (idHapus.has(p)) masalah.push(`"${k.id}" masih bergantung pada "${p}" yang dihapus`);
+    }
+  }
+  masalah.push(...periksaUsulan({ keputusan: tetap }, usulan));
+  if (masalah.length > 0) return { pohon, masalah };
+
+  const baru = (k: KeputusanBaru): Keputusan => ({
+    ...k,
+    status: "terbuka",
+    jawaban: null,
+    putaran: null,
+  });
+  return {
+    pohon: {
+      keputusan: [
+        ...pohon.keputusan
+          .filter((k) => !idHapus.has(k.id))
+          .map((k) => (revisi.has(k.id) ? baru(revisi.get(k.id)!) : k)),
+        ...usulan.filter((k) => !lama.has(k.id)).map(baru),
+      ],
+    },
+    masalah: [],
+  };
+}
+
+/**
+ * Perkiraan sisa Putaran untuk Keputusan yang sudah diketahui: panjang rantai prasyarat
+ * terpanjang di antara Keputusan terbuka. AI masih bisa menambah Keputusan, jadi ini batas bawah.
+ */
+export function perkiraanSisaPutaran(pohon: PohonKeputusan): number {
+  const terbuka = new Map(
+    pohon.keputusan.filter((k) => k.status === "terbuka").map((k) => [k.id, k.prasyarat]),
+  );
+  const kedalaman = new Map<string, number>();
+  const hitung = (id: string): number => {
+    const tersimpan = kedalaman.get(id);
+    if (tersimpan !== undefined) return tersimpan;
+    const nilai =
+      1 + Math.max(0, ...(terbuka.get(id) ?? []).filter((p) => terbuka.has(p)).map(hitung));
+    kedalaman.set(id, nilai);
+    return nilai;
+  };
+  return Math.max(0, ...[...terbuka.keys()].map(hitung));
+}
+
 /** Putaran = semua Keputusan terbuka yang semua prasyaratnya sudah terjawab. */
 export function putaranBerikutnya(pohon: PohonKeputusan): Keputusan[] {
   const terjawab = new Set(

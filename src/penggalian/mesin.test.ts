@@ -156,3 +156,234 @@ describe("mulaiSesi", () => {
     expect(await mesin.ambilSesi({ userId: "orang-lain", sesiId })).toBeNull();
   });
 });
+
+/** Jawab semua pertanyaan Putaran dengan rekomendasinya. */
+const rekomendasi = (putaran: { keputusan: { id: string; rekomendasi: string }[] }) =>
+  putaran.keputusan.map((k) => ({ keputusanId: k.id, jawaban: k.rekomendasi }));
+
+const tanpaPerubahan = { keputusan: [], hapus: [] };
+
+describe("kirimJawaban", () => {
+  it("Keputusan yang prasyaratnya belum terjawab baru muncul setelah prasyaratnya dijawab", async () => {
+    const { mesin } = modelPalsu(
+      { keputusan: [keputusan("a"), keputusan("b"), keputusan("c", ["a"]), keputusan("d", ["c"])] },
+      tanpaPerubahan,
+      tanpaPerubahan,
+    );
+    const { sesiId, putaran } = await mulai(mesin);
+    expect(putaran.keputusan.map((k) => k.id)).toEqual(["a", "b"]);
+
+    const kedua = await mesin.kirimJawaban({ userId: USER_ID, sesiId, jawaban: rekomendasi(putaran) });
+    expect(kedua.selesai).toBe(false);
+    expect(kedua.putaran.nomor).toBe(2);
+    expect(kedua.putaran.keputusan.map((k) => k.id)).toEqual(["c"]);
+
+    const ketiga = await mesin.kirimJawaban({
+      userId: USER_ID,
+      sesiId,
+      jawaban: rekomendasi(kedua.putaran),
+    });
+    expect(ketiga.putaran.nomor).toBe(3);
+    expect(ketiga.putaran.keputusan.map((k) => k.id)).toEqual(["d"]);
+  });
+
+  it("mencatat jawaban, termasuk teks bebas, beserta nomor Putarannya", async () => {
+    const { mesin } = modelPalsu(
+      { keputusan: [keputusan("a"), keputusan("b"), keputusan("c")] },
+      tanpaPerubahan,
+    );
+    const { sesiId } = await mulai(mesin);
+
+    await mesin.kirimJawaban({
+      userId: USER_ID,
+      sesiId,
+      jawaban: [
+        { keputusanId: "a", jawaban: "Ya" },
+        { keputusanId: "b", jawaban: "  Hanya guru kelas 5 saja  " },
+        { keputusanId: "c", jawaban: "Tidak" },
+      ],
+    });
+
+    const data = await mesin.ambilSesi({ userId: USER_ID, sesiId });
+    expect(data?.sesi.pohon.keputusan).toMatchObject([
+      { id: "a", status: "terjawab", jawaban: "Ya", putaran: 1 },
+      { id: "b", status: "terjawab", jawaban: "Hanya guru kelas 5 saja", putaran: 1 },
+      { id: "c", status: "terjawab", jawaban: "Tidak", putaran: 1 },
+    ]);
+  });
+
+  it("Keputusan baru dari AI masuk ke Putaran berikutnya dan Pemakaiannya dicatat", async () => {
+    const { mesin, panggilan } = modelPalsu(
+      { keputusan: [keputusan("a"), keputusan("b"), keputusan("c")] },
+      { keputusan: [keputusan("e", ["a"]), keputusan("f")], hapus: [] },
+    );
+    const { sesiId, putaran } = await mulai(mesin);
+
+    const kedua = await mesin.kirimJawaban({ userId: USER_ID, sesiId, jawaban: rekomendasi(putaran) });
+
+    expect(kedua.putaran.keputusan.map((k) => k.id)).toEqual(["e", "f"]);
+    // Prompt lanjutan membawa jawaban Pengguna supaya pertanyaan berikutnya menyesuaikan.
+    expect(panggilan[1]).toContain("Pertanyaan a?");
+    expect(await db.select().from(pemakaian).where(eq(pemakaian.sesiId, sesiId))).toHaveLength(2);
+  });
+
+  it("AI boleh menghapus atau merevisi Keputusan yang masih terbuka", async () => {
+    const revisi = { ...keputusan("c", []), pertanyaan: "Pertanyaan c yang sudah disesuaikan?" };
+    const { mesin } = modelPalsu(
+      { keputusan: [keputusan("a"), keputusan("b"), keputusan("c", ["a"]), keputusan("d", ["a"])] },
+      { keputusan: [revisi], hapus: ["d"] },
+    );
+    const { sesiId, putaran } = await mulai(mesin);
+
+    const kedua = await mesin.kirimJawaban({ userId: USER_ID, sesiId, jawaban: rekomendasi(putaran) });
+
+    expect(kedua.putaran.keputusan).toHaveLength(1);
+    expect(kedua.putaran.keputusan[0]).toMatchObject({
+      id: "c",
+      pertanyaan: "Pertanyaan c yang sudah disesuaikan?",
+      status: "terbuka",
+    });
+  });
+
+  it("menolak perubahan AI pada Keputusan yang sudah terjawab", async () => {
+    const ubahA = { keputusan: [{ ...keputusan("a"), pertanyaan: "Diganti?" }], hapus: [] };
+    const { mesin, panggilan } = modelPalsu(
+      { keputusan: [keputusan("a"), keputusan("b"), keputusan("c")] },
+      ubahA,
+      { keputusan: [], hapus: ["b"] },
+    );
+    const { sesiId, putaran } = await mulai(mesin);
+
+    await expect(
+      mesin.kirimJawaban({ userId: USER_ID, sesiId, jawaban: rekomendasi(putaran) }),
+    ).rejects.toThrow(GalatModel);
+    expect(panggilan[2]).toContain('\\"a\\" sudah terjawab');
+
+    // Jawaban belum tersimpan, jadi Pengguna bisa mengirim ulang Putaran yang sama.
+    const data = await mesin.ambilSesi({ userId: USER_ID, sesiId });
+    expect(data?.putaran).toMatchObject({ nomor: 1 });
+    expect(data?.putaran.keputusan.map((k) => k.id)).toEqual(["a", "b", "c"]);
+  });
+
+  it("perubahan yang ditolak diminta ulang sekali, lalu berhasil", async () => {
+    const { mesin, panggilan } = modelPalsu(
+      { keputusan: [keputusan("a"), keputusan("b"), keputusan("c"), keputusan("d", ["a"])] },
+      { keputusan: [{ ...keputusan("b"), judul: "Ganti" }], hapus: [] },
+      tanpaPerubahan,
+    );
+    const { sesiId, putaran } = await mulai(mesin);
+
+    const kedua = await mesin.kirimJawaban({ userId: USER_ID, sesiId, jawaban: rekomendasi(putaran) });
+
+    expect(panggilan).toHaveLength(3);
+    expect(kedua.putaran.keputusan.map((k) => k.id)).toEqual(["d"]);
+  });
+
+  it("menyatakan Pohon Keputusan selesai ketika tidak ada Keputusan terbuka", async () => {
+    const { mesin } = modelPalsu(
+      { keputusan: [keputusan("a"), keputusan("b"), keputusan("c")] },
+      tanpaPerubahan,
+    );
+    const { sesiId, putaran } = await mulai(mesin);
+
+    const hasil = await mesin.kirimJawaban({ userId: USER_ID, sesiId, jawaban: rekomendasi(putaran) });
+
+    expect(hasil.selesai).toBe(true);
+    expect(hasil.putaran.keputusan).toEqual([]);
+  });
+
+  it("menolak jawaban yang tidak lengkap, kosong, atau bukan untuk Putaran ini tanpa memanggil AI", async () => {
+    const { mesin, panggilan } = modelPalsu({
+      keputusan: [keputusan("a"), keputusan("b"), keputusan("c", ["a"])],
+    });
+    const { sesiId } = await mulai(mesin);
+    const kirim = (jawaban: { keputusanId: string; jawaban: string }[]) =>
+      mesin.kirimJawaban({ userId: USER_ID, sesiId, jawaban });
+
+    await expect(kirim([{ keputusanId: "a", jawaban: "Ya" }])).rejects.toThrow(GalatIsian);
+    await expect(
+      kirim([
+        { keputusanId: "a", jawaban: "Ya" },
+        { keputusanId: "b", jawaban: "   " },
+      ]),
+    ).rejects.toThrow(GalatIsian);
+    await expect(
+      kirim([
+        { keputusanId: "a", jawaban: "Ya" },
+        { keputusanId: "b", jawaban: "Ya" },
+        { keputusanId: "c", jawaban: "Ya" },
+      ]),
+    ).rejects.toThrow(GalatIsian);
+    expect(panggilan).toHaveLength(1);
+  });
+
+  it("Pengguna lain tidak bisa menjawab sesi orang lain", async () => {
+    const { mesin } = modelPalsu({ keputusan: [keputusan("a"), keputusan("b"), keputusan("c")] });
+    const { sesiId, putaran } = await mulai(mesin);
+
+    await expect(
+      mesin.kirimJawaban({ userId: "orang-lain", sesiId, jawaban: rekomendasi(putaran) }),
+    ).rejects.toThrow(GalatIsian);
+  });
+});
+
+describe("progres", () => {
+  it("menghitung Keputusan terjawab dan perkiraan sisa Putaran", async () => {
+    const { mesin } = modelPalsu(
+      { keputusan: [keputusan("a"), keputusan("b"), keputusan("c", ["a"]), keputusan("d", ["c"])] },
+      tanpaPerubahan,
+    );
+    const { sesiId, putaran } = await mulai(mesin);
+
+    expect((await mesin.ambilSesi({ userId: USER_ID, sesiId }))?.progres).toEqual({
+      terjawab: 0,
+      total: 4,
+      sisaPutaran: 3,
+    });
+
+    await mesin.kirimJawaban({ userId: USER_ID, sesiId, jawaban: rekomendasi(putaran) });
+
+    expect((await mesin.ambilSesi({ userId: USER_ID, sesiId }))?.progres).toEqual({
+      terjawab: 2,
+      total: 4,
+      sisaPutaran: 2,
+    });
+  });
+});
+
+describe("tutupPenggalian", () => {
+  it("hanya berhasil setelah semua Keputusan terjawab, lalu sesi pindah ke tahap glossary", async () => {
+    const { mesin } = modelPalsu(
+      { keputusan: [keputusan("a"), keputusan("b"), keputusan("c", ["a"])] },
+      tanpaPerubahan,
+      tanpaPerubahan,
+    );
+    const { sesiId, putaran } = await mulai(mesin);
+
+    await expect(mesin.tutupPenggalian({ userId: USER_ID, sesiId })).rejects.toThrow(GalatIsian);
+
+    const kedua = await mesin.kirimJawaban({ userId: USER_ID, sesiId, jawaban: rekomendasi(putaran) });
+    await expect(mesin.tutupPenggalian({ userId: USER_ID, sesiId })).rejects.toThrow(GalatIsian);
+
+    await mesin.kirimJawaban({ userId: USER_ID, sesiId, jawaban: rekomendasi(kedua.putaran) });
+    await mesin.tutupPenggalian({ userId: USER_ID, sesiId });
+
+    const data = await mesin.ambilSesi({ userId: USER_ID, sesiId });
+    expect(data?.sesi.status).toBe("glossary");
+  });
+
+  it("setelah ditutup, sesi tidak menerima jawaban lagi dan tidak bisa ditutup dua kali", async () => {
+    const { mesin } = modelPalsu(
+      { keputusan: [keputusan("a"), keputusan("b"), keputusan("c")] },
+      tanpaPerubahan,
+    );
+    const { sesiId, putaran } = await mulai(mesin);
+    await mesin.kirimJawaban({ userId: USER_ID, sesiId, jawaban: rekomendasi(putaran) });
+    await mesin.tutupPenggalian({ userId: USER_ID, sesiId });
+
+    await expect(mesin.tutupPenggalian({ userId: USER_ID, sesiId })).rejects.toThrow(GalatIsian);
+    await expect(
+      mesin.kirimJawaban({ userId: USER_ID, sesiId, jawaban: rekomendasi(putaran) }),
+    ).rejects.toThrow(GalatIsian);
+  });
+});
