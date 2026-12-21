@@ -43,9 +43,14 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               <Link href="/" className="text-lg font-semibold tracking-tight">
                 Kreaitif
               </Link>
-              <Link href="/tentang" className="text-sm text-muted hover:text-foreground">
-                Tentang
-              </Link>
+              <div className="flex items-center gap-5 text-sm">
+                <Link href="/tentang" className="text-muted hover:text-foreground">
+                  Tentang
+                </Link>
+                <Link href="/ide" className="font-medium text-accent">
+                  Ide Saya
+                </Link>
+              </div>
             </nav>
           </header>
           <main className="mx-auto w-full max-w-3xl flex-1 px-5 py-10">{children}</main>

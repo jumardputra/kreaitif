@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 const langkah = [
   {
     judul: "Tulis Ide Anda",
@@ -25,9 +27,12 @@ export default function Beranda() {
           AI sering salah menebak kalau idenya masih singkat. Kreaitif membantu Anda melengkapinya
           lewat tanya-jawab singkat, sebelum ide itu diberikan ke AI.
         </p>
-        <p className="inline-block rounded-md bg-accent-soft px-4 py-2 text-sm text-accent">
-          Pendaftaran segera dibuka.
-        </p>
+        <Link
+          href="/masuk"
+          className="inline-block rounded-md bg-accent px-5 py-3 font-medium text-background"
+        >
+          Mulai sekarang
+        </Link>
       </section>
 
       <section aria-labelledby="cara-kerja" className="space-y-6">

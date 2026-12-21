@@ -26,8 +26,20 @@ npm run typecheck
 npm test
 ```
 
-GitHub Actions menjalankan keempat pemeriksaan ini beserta build untuk setiap push.
+GitHub Actions menjalankan pemeriksaan ini beserta build untuk setiap push.
 
 ## Ikon
 
 Ikon PWA di `public/icons/` dibuat dari skrip: `node scripts/generate-icons.mjs`.
+
+## Database dan login
+
+Butuh Docker Desktop.
+
+```bash
+npm run db:up        # PostgreSQL di port 5432 (database kreaitif dan kreaitif_test)
+npm run db:migrate   # membuat tabel
+npm run dev
+```
+
+Tanpa `EMAIL_SERVER`, tautan masuk muncul di terminal `npm run dev`. Tombol Google hanya tampil kalau `GOOGLE_CLIENT_ID` dan `GOOGLE_CLIENT_SECRET` diisi.

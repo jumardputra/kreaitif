@@ -1,0 +1,22 @@
+# PostgreSQL untuk pengembangan dan tes lokal.
+#   docker compose -f docker-compose.dev.yml up -d
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: kreaitif
+      POSTGRES_PASSWORD: kreaitif
+      POSTGRES_DB: kreaitif
+    ports:
+      - "5432:5432"
+    volumes:
+      - kreaitif-dev-db:/var/lib/postgresql/data
+      # Membuat database kreaitif_test untuk tes saat pertama kali dijalankan.
+      - ./scripts/db-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kreaitif"]
+      interval: 2s
+      retries: 15
+
+volumes:
+  kreaitif-dev-db:

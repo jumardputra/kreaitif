@@ -4,13 +4,13 @@
 
 **Blocked by:** 01 (Kerangka aplikasi dan CI)
 
-**Status:** ready-for-agent
+**Status:** needs-info. Kode selesai; tersisa uji login Google (butuh Client ID/Secret OAuth) dan uji lokal dengan Docker.
 
-- [ ] PostgreSQL untuk pengembangan berjalan lewat Docker Compose
-- [ ] Drizzle ORM dengan migrasi; tabel Pengguna dan sesi login dari Auth.js
-- [ ] Login Google berfungsi
-- [ ] Login magic link lewat email berfungsi (pengirim email bisa dikonfigurasi lewat environment)
-- [ ] Sesi login disimpan di database dan bertahan setelah browser ditutup
-- [ ] Logout menghapus sesi login
-- [ ] Halaman yang dilindungi mengarahkan Pengguna yang belum login ke halaman login
-- [ ] Tes dijalankan dengan PostgreSQL asli di Docker, baik lokal maupun di CI
+- [ ] PostgreSQL untuk pengembangan berjalan lewat Docker Compose (file sudah ada; belum dicoba karena Docker belum terpasang)
+- [x] Drizzle ORM dengan migrasi; tabel Pengguna dan sesi login dari Better Auth (ADR-0003)
+- [ ] Login Google berfungsi (kode siap; belum dicoba tanpa kredensial OAuth)
+- [x] Login magic link lewat email berfungsi (pengirim email bisa dikonfigurasi lewat environment)
+- [x] Sesi login disimpan di database dan bertahan setelah browser ditutup
+- [x] Logout menghapus sesi login
+- [x] Halaman yang dilindungi mengarahkan Pengguna yang belum login ke halaman login
+- [ ] Tes dijalankan dengan PostgreSQL asli di Docker, baik lokal maupun di CI (lolos dengan PGlite lokal; CI belum jalan)

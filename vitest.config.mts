@@ -7,5 +7,8 @@ export default defineConfig({
   },
   test: {
     include: ["src/**/*.test.ts"],
+    globalSetup: ["src/test/global-setup.ts"],
+    // Tes berbagi satu database, jadi file tes dijalankan bergantian.
+    fileParallelism: false,
   },
 });

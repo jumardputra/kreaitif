@@ -92,7 +92,7 @@ M0 menyiapkan fondasinya: aplikasi bisa diakses lewat HTTPS di VPS, bisa dipasan
 ### Stack dan deployment
 
 - Satu aplikasi Next.js (App Router, TypeScript) untuk antarmuka sekaligus server. Data disimpan di PostgreSQL lewat Drizzle ORM.
-- Login memakai Auth.js dengan provider Google dan email magic link. Sesi login disimpan di database.
+- Login memakai Better Auth (ADR-0003) dengan provider Google dan email magic link. Sesi login disimpan di database.
 - PWA memakai Serwist: manifest, ikon, halaman offline, dan aplikasi bisa dipasang. Di M1, cache offline baru mencakup kerangka aplikasi. Membaca Blueprint dan mengirim jawaban saat offline masuk M2.
 - Deploy memakai Docker Compose dengan tiga layanan: aplikasi, PostgreSQL, dan Caddy (reverse proxy dengan HTTPS otomatis).
 - GitHub Actions menjalankan lint, typecheck, dan tes, lalu membangun image, mendorongnya ke GitHub Container Registry, dan menjalankan pull serta restart di VPS lewat SSH. Migrasi database berjalan otomatis saat container aplikasi mulai.
@@ -137,7 +137,7 @@ Status Sesi Penggalian berjalan berurutan: `penggalian` → `glossary` → `spec
 
 ### Skema data
 
-Entitas utamanya: Pengguna (dari Auth.js), Sesi Penggalian (Ide, Mode, Target Eksekusi, status, nomor Putaran terakhir), Pohon Keputusan (JSON milik sesi), Hasil Tahap (sesi, tahap, isi, usang atau tidak), dan Pemakaian (pengguna, sesi, tahap, model, token, biaya, waktu). Menghapus sesi juga menghapus Pohon Keputusan, Hasil Tahap, dan Blueprint-nya. Catatan Pemakaian tetap disimpan tanpa isi Ide.
+Entitas utamanya: Pengguna (dari Better Auth), Sesi Penggalian (Ide, Mode, Target Eksekusi, status, nomor Putaran terakhir), Pohon Keputusan (JSON milik sesi), Hasil Tahap (sesi, tahap, isi, usang atau tidak), dan Pemakaian (pengguna, sesi, tahap, model, token, biaya, waktu). Menghapus sesi juga menghapus Pohon Keputusan, Hasil Tahap, dan Blueprint-nya. Catatan Pemakaian tetap disimpan tanpa isi Ide.
 
 ### Batas M1
 
